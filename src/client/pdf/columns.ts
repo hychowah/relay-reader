@@ -87,10 +87,11 @@ export function pageRegions(runs: TextRun[], page: { w: number; h: number }, ink
       const before = crossing.filter((c) => bottom(c) <= band.a + 1).sort((p, q) => bottom(q) - bottom(p))[0];
       const tail = before && lines.find((l) => inLeft(l) && l.y > before.y + 2 && l.y - bottom(before) < before.h * 0.8 && l.w < (gutter - textX0) * 0.75
         && !lines.some((r) => inRight(r) && Math.abs(r.y - l.y) < 4));
-      if (tail) a = Math.max(a, bottom(tail) + 1);
+      if (before) a = Math.max(a, bottom(before) + before.h * 0.25);
+      if (tail) a = Math.max(a, bottom(tail) + tail.h * 0.25);
       joined.push({ ...band, a: Math.min(a, band.a) });
     }
-    const last = joined.at(-1)!, next = bands[i + 1]?.a ?? y1;
+    const last = joined.at(-1)!, next = Math.min(bands[i + 1]?.a ?? y1, ...crossing.filter((c) => c.y >= last.b - 1).map((c) => c.y));
     while (last.b < next && clear(last.b, last.b + 1)) last.b += 1;
   }
   const out: Region[] = []; let at = y0;

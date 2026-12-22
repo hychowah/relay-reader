@@ -1,0 +1,47 @@
+// The reader inside a stand-in for Relay, with Relay's own bridge helper (a copy of relay/public/app-bridge.js).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import type { FrameLocator, Page } from "playwright-core";
+import { targetId } from "../src/shared/text.ts";
+import { epub, paperPage, pdf } from "./fixtures.ts";
+import { DESK, PHONE, start } from "./harness.ts";
+
+let a: Awaited<ReturnType<typeof start>>, parent: Server, origin = "", id = "", paper = "", hit: { s: number; o: number; e: number }; const EXPLAIN = "The cold layer never mixes, which is the point of the chapter.";
+before(async () => {
+  parent = createServer((q, r) => { const js = q.url === "/app-bridge.js"; r.writeHead(200, { "content-type": js ? "text/javascript" : "text/html" }).end(js ? readFileSync(join(import.meta.dirname, "relay-parent/app-bridge.js")) : `<!doctype html><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style><script>
+    window.got=[];let gen=0,n=0;const wait={};addEventListener('message',e=>{const d=e.data;got.push(d);if(d.context){gen=d.context.generation;window.context=d.context}if(d.type==='relay.presented')wait[d.commandId]?.(d)});
+    window.present=(intent)=>new Promise(ok=>{const id='c'+n++;wait[id]=ok;frames[0].postMessage({version:2,token:'tok',type:'relay.present',commandId:id,expectedGeneration:gen,intent},'*')});</script><iframe sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="${a.url}/_relay/view?token=tok&parentOrigin=${encodeURIComponent(origin)}"></iframe>`); });
+  await new Promise<void>((ok) => parent.listen(0, "127.0.0.1", ok)); origin = `http://127.0.0.1:${(parent.address() as AddressInfo).port}`; a = await start([origin]);
+  id = (await a.store.add(epub(), "pond.epub")).id; paper = (await a.store.add(pdf([paperPage(1), paperPage(2)]), "paper.pdf")).id; hit = a.store.search(id, "kept its cold all summer").hits[0];
+});
+after(async () => { await a.stop(); parent.closeAllConnections(); parent.close(); });
+const enter = async (o = DESK): Promise<[Page, FrameLocator]> => { const p = await (await a.browser.newContext(o)).newPage(); p.setDefaultTimeout(6000); p.on("pageerror", (e) => a.problems.push(e.message)); await p.goto(origin); await p.waitForFunction("window.context"); return [p, p.frameLocator("iframe")]; };
+const present = (p: Page, intent: unknown) => p.evaluate((i) => (window as any).present(i), intent) as Promise<{ status: string; error?: string; context: { state: Record<string, any>; selection?: string } }>;
+
+for (const [name, device] of [["computer", DESK], ["phone", PHONE]] as const) test(`on a ${name} the agent opens a passage, lights it and explains it, and the reading page is kept`, async () => {
+  a.store.setProgress(id, { s: 0, o: 300, at: Date.now(), device: "me", deviceName: "me" }); const [p, f] = await enter(device);
+  const r = await present(p, { viewId: "reader", state: { bookId: id }, targetIds: [targetId(hit)], explanation: EXPLAIN }); assert.equal(r.status, "applied", r.error); assert.equal(r.context.state.bookId, id);
+  const lamp = await f.locator(".lamp i").first().boundingBox(), view = await f.locator(".flow").boundingBox(); assert.ok(lamp && view && lamp.x >= view.x - 6 && lamp.x + lamp.width <= view.x + view.width + 8, "the light is on the page"); await f.locator(`[data-relay-explanation]:has-text("${EXPLAIN}")`).waitFor();
+  await p.screenshot({ path: `tmp/shots/agent-${name}.png` }).catch(() => {});
+  await p.waitForTimeout(300); assert.equal(a.store.book(id).progress!.o, 300, "the agent's page does not count as read"); const before = a.store.marks(id).length;
+  await f.locator("text=Save as note").click(); await p.waitForTimeout(400); const saved = a.store.marks(id); assert.equal(saved.length, before + 1); assert.deepEqual([saved.at(-1)!.note, saved.at(-1)!.quote], [EXPLAIN, "kept its cold all summer"]);
+  await f.locator(".away >> text=Back to p. 1").click(); await f.locator("text=The pond was").waitFor(); assert.equal(await f.locator(".lamp").count(), 0);
+});
+
+test("the agent sees the page and the selection, and the user's own move is told once", async () => {
+  const [p, f] = await enter(); assert.equal((await present(p, { viewId: "reader", state: { bookId: id }, targetIds: [targetId(hit)] })).status, "applied");
+  await f.locator(".bk").evaluate((b) => { const s = b.querySelector("#b-deep")!.firstChild!, r = b.ownerDocument.createRange(); r.selectNodeContents(s); const g = b.ownerDocument.getSelection()!; g.removeAllRanges(); g.addRange(r); });
+  await p.waitForFunction("window.context.state.selectionTarget"); const c = await p.evaluate("window.context") as any; assert.equal(c.selection, "The deep part of the pond"); assert.match(c.state.selectionTarget, /^1:\d+-\d+$/); await f.locator(".selbar >> text=Ask").waitFor();
+});
+
+test("the agent walks through a PDF, and wrong requests fail with a reason", async () => {
+  const [p, f] = await enter(); const at = a.store.search(paper, "Right 2.30").hits[0]; const r = await present(p, { viewId: "reader", state: { bookId: paper }, targetIds: [targetId(at)] }); assert.equal(r.status, "applied", r.error); assert.equal(r.context.state.page, 2);
+  const lamp = (await f.locator(".lamp").boundingBox())!, words = (await f.locator(".textLayer span:has-text('Right 2.30')").boundingBox())!; assert.ok(Math.abs(lamp.y - words.y) < 8 && Math.abs(lamp.x - words.x) < 8);
+  for (const [intent, reason] of [[{ viewId: "reader", state: { bookId: "none" } }, /not in the library/], [{ viewId: "reader", state: { bookId: id }, targetIds: ["chapter 2"] }, /not a target/], [{ viewId: "reader", state: { bookId: id }, targetIds: ["99:1-5"] }, /not in this book/], [{ viewId: "shop" }, /viewId/]] as const) { const x = await present(p, intent); assert.equal(x.status, "failed"); assert.match(x.error!, reason); }
+  assert.equal((await present(p, { viewId: "library" })).status, "applied"); await f.locator(".book").first().waitFor();
+});
+test("nothing failed in the page", () => assert.deepEqual(a.problems, []));

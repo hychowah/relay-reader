@@ -74,6 +74,7 @@ export function createApp({ store, clientDir, relayOrigins, hosts = [], maxBytes
   app.get("/api/books/:id/original", (c) => { const o = store.original(c.req.param("id")); return file(c, o.path, c.req.query("download") !== undefined ? { "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(o.name)}` } : keep); });
   app.put("/api/books/:id/progress", async (c) => { const b = await body(c); return c.json(store.setProgress(c.req.param("id"), { s: num(b.s, "s"), o: num(b.o, "o"), at: num(b.at, "at"), device: text(b.device, "device", 60), deviceName: text(b.deviceName, "deviceName", 60) } satisfies Progress)); });
   app.get("/api/books/:id/marks", (c) => c.json({ marks: store.marks(c.req.param("id")) }));
+  app.get("/api/books/:id/passage", (c) => { const [s, o, e] = ["s", "o", "e"].map((k) => num(Number(c.req.query(k)), k)); return c.json({ text: store.quote(c.req.param("id"), s, o, e) }); });
   app.get("/api/books/:id/search", (c) => c.json(store.search(c.req.param("id"), (c.req.query("q") ?? "").slice(0, 200))));
   app.get("/api/search", (c) => c.json({ results: store.searchAll((c.req.query("q") ?? "").slice(0, 200)).slice(0, 30) }));
   app.put("/api/marks/:id", async (c) => { const id = c.req.param("id"); if (!/^[\w-]{8,64}$/.test(id)) bad("Bad mark id."); return c.json({ mark: store.putMark(id, markInput(await body(c))) }); });
@@ -83,8 +84,8 @@ export function createApp({ store, clientDir, relayOrigins, hosts = [], maxBytes
   app.get("/api/prefs", (c) => c.json(store.prefs()));
   app.put("/api/prefs", async (c) => c.json(store.setPrefs(prefs(await body(c)))));
   app.get("/api/events", (c) => streamSSE(c, async (stream) => {
-    const stop = store.subscribe((e) => { void stream.writeSSE({ data: JSON.stringify(e) }); }); stream.onAbort(stop);
-    while (!stream.aborted) { await stream.writeSSE({ event: "ping", data: "" }); await stream.sleep(25_000); }
+    const stop = store.subscribe((e) => { void stream.writeSSE({ data: JSON.stringify(e) }); }); const ping = setInterval(() => void stream.writeSSE({ event: "ping", data: "" }), 25_000).unref();
+    await stream.writeSSE({ event: "ping", data: "" }); await new Promise<void>((done) => stream.onAbort(() => { stop(); clearInterval(ping); done(); }));
   }));
   app.get("/*", async (c) => { const path = c.req.path.slice(1); if (!/^[\w-][\w./-]*$/.test(path) || path.split("/").includes("..") || path.startsWith("api/")) return c.json({ error: "Not found." }, 404); return file(c, join(clientDir, path), { "Cache-Control": path.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache" }); });
   return app;
