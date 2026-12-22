@@ -1,0 +1,13 @@
+{
+  "name": "relay-reader",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.9.0 <25"
+  },
+  "devDependencies": {
+    "opencc-js": "1.4.2",
+    "pdfjs-dist": "6.5.438",
+    "playwright-core": "1.65.1"
+  }
+}
