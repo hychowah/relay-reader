@@ -66,16 +66,16 @@ export function pageRegions(runs: TextRun[], page: { w: number; h: number }, ink
   const inLeft = (l: Line) => right(l) <= gutter + 2, inRight = (l: Line) => l.x >= gutter - 2;
   const column = lines.filter((l) => (inLeft(l) && l.w > (gutter - textX0) * 0.75) || (inRight(l) && l.w > (textX1 - gutter) * 0.75));
   const crossing = lines.filter((l) => !inLeft(l) && !inRight(l) && l.w > (textX1 - textX0) * 0.3);
-  // Runs of column lines with no full-width line between them.
+  const clear = (a: number, b: number) => a >= b || !ink(gutter - 1.5, a, gutter + 1.5, b);
+  // Runs of column lines with no full-width line, figure or rule between them.
   const splits: { a: number; b: number; n: number }[] = [];
   let run: (typeof splits)[number] | null = null;
   for (const line of [...column.map((l) => ({ l, full: false })), ...crossing.map((l) => ({ l, full: true }))].sort((p, q) => p.l.y - q.l.y)) {
     if (line.full) { run = null; continue; }
-    if (!run) splits.push(run = { a: line.l.y, b: bottom(line.l), n: 0 });
+    if (!run || !clear(run.b + 1, line.l.y - 1)) splits.push(run = { a: line.l.y, b: bottom(line.l), n: 0 });
     run.b = Math.max(run.b, bottom(line.l)); run.n++;
   }
   const bands = splits.filter((s) => s.n >= 3);
-  const clear = (a: number, b: number) => a >= b || !ink(gutter - 1.5, a, gutter + 1.5, b);
   // Widen each run over short lines, headings and one-column figures until something reaches across the gutter.
   const joined: typeof bands = [];
   for (const [i, band] of bands.entries()) {

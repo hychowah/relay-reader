@@ -6,8 +6,26 @@
     "node": ">=24.9.0 <25"
   },
   "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "opencc-js": "1.4.2",
     "pdfjs-dist": "6.5.438",
-    "playwright-core": "1.65.1"
+    "playwright-core": "1.65.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.5"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.13",
+    "@lingo-reader/mobi-parser": "0.4.7",
+    "@napi-rs/canvas": "1.2.1",
+    "@xmldom/xmldom": "0.9.12",
+    "fflate": "0.8.4",
+    "hono": "5.0.4",
+    "parse5": "8.1.1",
+    "postcss": "8.5.35",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }
