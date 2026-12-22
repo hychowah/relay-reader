@@ -107,7 +107,13 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
     {moved && !away && <p className="notice" role="status"><Icon name="sync" /><span>{moved.text}</span>{moved.go && <button type="button" className="lnk" onClick={() => { const p = moved.go!; setMoved(null); void page.current!.goTo(p); remember(`place.${book.id}`, { s: p.s, o: p.o }); }}>Go there</button>}{moved.back && <button type="button" className="lnk" onClick={() => { const p = moved.back!; setMoved(null); void page.current!.goTo(p).then(() => save(p)); }}>Back to p. {pager.pageOf(moved.back)}</button>}<IconButton name="x" label="Dismiss" onClick={() => setMoved(null)} /></p>}
     <div className="rmain">
       {panel === "contents" && <Contents book={book} pager={pager} at={place.from} marks={marks} tab={tab} onTab={setTab} onGo={(p, f) => void jump(p, f)} onClose={() => setPanel(null)} />}
-      <div className="stage"><button type="button" className="turn" aria-label={vertical ? "Next page" : "Previous page"} onClick={() => vertical ? page.current!.next() : page.current!.prev()}><Icon name="back" /></button>
+      <div className="stage" onContextMenu={(e) => {
+        // The phone can request its menu before the reader reports the settled selection.
+        const selection = getSelection(), pointer = (e.nativeEvent as PointerEvent).pointerType;
+        if (!selection || selection.isCollapsed || !e.currentTarget.contains(selection.anchorNode)) return;
+        if (pointer === "touch" || (!pointer && matchMedia("(pointer: coarse)").matches)) e.preventDefault();
+      }}>
+        <button type="button" className="turn" aria-label={vertical ? "Next page" : "Previous page"} onClick={() => vertical ? page.current!.next() : page.current!.prev()}><Icon name="back" /></button>
         {pdf ? PdfPage && <PdfPage ref={page} book={book} marks={marks} view={device.pdfView} asPrinted={device.asPrinted} boxing={boxing} onBoxed={() => setBoxing(false)} events={events} />
           : <div className="page" style={{ "--mg": `${margin}px` } as React.CSSProperties}><style>{book.css}</style><BookPage ref={page} book={book} marks={marks} convert={convert} lang={chinese ? script === "cn" ? "zh-Hans" : script === "tw" ? "zh-Hant" : book.language : book.language || undefined} layout={{ scroll: device.flow === "scroll", vertical, gap: vertical ? 40 : 84 }} look={`${size}/${spacing}/${family}/${margin}`} style={{ fontSize: size, lineHeight: spacing + (chinese ? 0.25 : 0), fontFamily: family }} events={events} /></div>}
         <button type="button" className="turn" aria-label={vertical ? "Previous page" : "Next page"} onClick={() => vertical ? page.current!.prev() : page.current!.next()}><Icon name="fwd" /></button></div>

@@ -7,9 +7,22 @@ import { DESK, PHONE, start } from "./harness.ts";
 
 let a: Awaited<ReturnType<typeof start>>, id = ""; before(async () => { a = await start(); id = (await a.store.add(epub(), "pond.epub")).id; }); after(() => a.stop());
 const openBook = async (p: Page) => { await p.click(".book .open"); await p.waitForSelector(".bk p"); await p.waitForTimeout(250); };
-/** Selects words the way a drag would, and waits for the toolbar. */
+/** Selects words in the page. Callers wait for the toolbar when needed. */
 const select = async (p: Page, words: string) => { await p.evaluate((w) => { const t = document.createTreeWalker(document.querySelector(".bk")!, NodeFilter.SHOW_TEXT); while (t.nextNode()) { const i = (t.currentNode as Text).data.indexOf(w); if (i >= 0) { const r = document.createRange(); r.setStart(t.currentNode, i); r.setEnd(t.currentNode, i + w.length); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); return; } } throw new Error("not on this page: " + w); }, words); };
 const lit = (p: Page, name: string) => p.evaluate((n) => { const h = CSS.highlights.get(n); return h ? [...h].map((r) => { const b = (r as Range).getBoundingClientRect(), f = document.querySelector(".flow")!.getBoundingClientRect(); return { text: r.toString(), seen: b.left >= f.left - 1 && b.right <= f.right + 1 && b.top >= f.top - 1 && b.bottom <= f.bottom + 1 }; }) : []; }, name);
+
+test("touch selection keeps the reader tools and cancels only the selection menu", async () => {
+  const p = await a.open(PHONE); await openBook(p);
+  const menuAllowed = (pointerType: string) => p.locator(".bk i").evaluate((el, pointerType) =>
+    el.dispatchEvent(new PointerEvent("contextmenu", { bubbles: true, cancelable: true, pointerType })), pointerType);
+  assert.equal(await menuAllowed("touch"), true);
+  await select(p, "still");
+  assert.equal(await menuAllowed("touch"), false);
+  assert.equal(await menuAllowed(""), false); // Some phones omit the pointer type.
+  assert.equal(await menuAllowed("mouse"), true);
+  assert.equal(await p.evaluate(() => getSelection()?.toString()), "still");
+  await p.waitForSelector(".seldock button:has-text('Copy')");
+});
 
 test("a highlight stays on its words, and the page on its place, through every size and layout", async () => {
   const p = await a.open(); await openBook(p); await p.click("[aria-label^='Contents']"); await p.click(".toc button:has-text('Noon')"); await p.waitForTimeout(300);
