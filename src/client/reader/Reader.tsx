@@ -68,7 +68,7 @@ export function Reader({ ref, book, prefs, device, onPrefs, onDevice, onClose, o
   const highlight = (color: Color, note = false) => { const s = now.current.selected; if (!s) return; const m = make({ ...s.span, color, quote: s.quote.slice(0, 20000), area: s.area }); put(m); page.current!.clearSelection(); setSelected(null); if (note) { setPanel("notes"); setEditing(m.id); } };
   const bookmark = marks.find((m) => m.kind === "bookmark" && m.s === place.from.s && m.o >= place.from.o && m.o <= Math.max(place.from.o, place.to.o - (pdf ? 0 : 1)));
   const toggleBookmark = async () => { if (bookmark) return drop(bookmark); const quote = pdf ? "" : (await api.section(book.id, place.from.s).catch(() => "")); const text = quote ? new DOMParser().parseFromString(`<div xmlns="http://www.w3.org/1999/xhtml">${quote}</div>`, "application/xhtml+xml").documentElement.textContent!.slice(place.from.o, place.from.o + 90).replace(/\s+/g, " ").trim() : ""; put(make({ ...place.from, e: place.from.o, kind: "bookmark", quote: text })); };
-  const askAbout = () => { if (canAsk()) ask(now.current.selected?.quote); else say("Your selection is shared with Relay. Ask about it in the chat."); };
+  const askAbout = () => { if (canAsk()) ask(); else say("Your selection is shared with Relay. Ask about it in the chat."); };
 
   useImperativeHandle(ref, () => ({
     jump: (p) => jump(p, p.e !== undefined && p.e > p.o ? { ...p, e: p.e } : undefined),

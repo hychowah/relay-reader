@@ -36,7 +36,7 @@ for (const [name, device] of [["computer", DESK], ["phone", PHONE]] as const) te
 test("the agent sees the page and the selection, and the user's own move is told once", async () => {
   const [p, f] = await enter(); assert.equal((await present(p, { viewId: "reader", state: { bookId: id }, targetIds: [targetId(hit)] })).status, "applied");
   await f.locator(".bk").evaluate((b) => { const s = b.querySelector("#b-deep")!.firstChild!, r = b.ownerDocument.createRange(); r.selectNodeContents(s); const g = b.ownerDocument.getSelection()!; g.removeAllRanges(); g.addRange(r); });
-  await p.waitForFunction("window.context.state.selectionTarget"); const c = await p.evaluate("window.context") as any; assert.equal(c.selection, "The deep part of the pond"); assert.match(c.state.selectionTarget, /^1:\d+-\d+$/); await f.locator(".selbar >> text=Ask").waitFor();
+  await p.waitForFunction("window.context.state.selectionTarget"); const c = await p.evaluate("window.context") as any; assert.equal(c.selection, "The deep part of the pond"); assert.match(c.state.selectionTarget, /^1:\d+-\d+$/); await f.locator(".selbar >> text=Ask").click(); await p.waitForFunction("window.got.some((m) => m.type === 'relay.ask')"); const asked = await p.evaluate("window.got.find((m) => m.type === 'relay.ask').context") as any; assert.equal(asked.selection, "The deep part of the pond"); assert.equal(asked.state.selectionTarget, c.state.selectionTarget);
 });
 
 test("the agent walks through a PDF, and wrong requests fail with a reason", async () => {
