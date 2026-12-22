@@ -21,7 +21,8 @@ interface Away { by: "agent" | "you"; home: Position; explanation: string; span:
 interface Props { ref: Ref<ReaderHandle>; book: BookDetail; prefs: Prefs; device: DevicePrefs; onPrefs(p: Partial<Prefs>): void; onDevice(p: Partial<DevicePrefs>): void; onClose(): void; onChanged(): void }
 
 const CHARTER = 'Charter, "Bitstream Charter", "Sitka Text", Cambria, "Noto Serif", Georgia, serif', FONTS = { charter: CHARTER, palatino: '"Palatino Linotype", Palatino, P052, "Book Antiqua", serif', sans: '"Avenir Next", "Segoe UI", Roboto, sans-serif' };
-const CHINESE = { song: '"Songti TC", "Noto Serif CJK TC", "Noto Serif TC", "Noto Serif CJK SC", PMingLiU, SimSun, serif', hei: '"PingFang TC", "Noto Sans CJK TC", "Microsoft JhengHei", "Microsoft YaHei", sans-serif', kai: '"Kaiti TC", BiauKai, DFKai-SB, KaiTi, STKaiti, serif' };
+// The last names before the generic one keep vertical text apart where the system's own fallback font has no vertical spacing.
+const CHINESE = { song: '"Songti TC", "Noto Serif CJK TC", "Noto Serif TC", "Noto Serif CJK SC", PMingLiU, SimSun, "Microsoft JhengHei", "Microsoft YaHei", "Droid Sans Fallback", serif', hei: '"PingFang TC", "Noto Sans CJK TC", "Microsoft JhengHei", "Microsoft YaHei", "Droid Sans Fallback", sans-serif', kai: '"Kaiti TC", BiauKai, DFKai-SB, KaiTi, STKaiti, "Microsoft JhengHei", "Microsoft YaHei", "Droid Sans Fallback", serif' };
 
 export function Reader({ ref, book, prefs, device, onPrefs, onDevice, onClose, onChanged }: Props) {
   const page = useRef<Surface>(null), root = useRef<HTMLElement>(null), pdf = book.format === "pdf", chinese = !pdf && /^(zh|yue|cmn)/i.test(book.language);
@@ -29,7 +30,7 @@ export function Reader({ ref, book, prefs, device, onPrefs, onDevice, onClose, o
   const [marks, setMarks] = useState<Mark[]>([]), [place, setPlace] = useState<Place>({ from: book.progress ?? { s: 0, o: 0 }, to: book.progress ?? { s: 0, o: 0 } });
   const [panel, setPanel] = useState<PanelName>(null), [tab, setTab] = useState<"toc" | "bookmarks" | "find">("toc"), [editing, setEditing] = useState<string | null>(null), [bars, setBars] = useState(false), [selected, setSelected] = useState<Selected | null>(null), [away, setAwayState] = useState<Away | null>(null), [boxing, setBoxing] = useState(false), [convert, setConvert] = useState<((s: string) => string) | null>(null);
   const [moved, setMoved] = useState<{ text: string; back: Position | null; go?: Position } | null>(null), [toast, setToast] = useState(""), link = useConnection();
-  const now = useRef({ place, away, selected, marks }); now.current = { place, away, selected, marks }; const lamp = useRef<HTMLElement | null>(null), started = useRef(Promise.withResolvers<void>());
+  const now = useRef({ place, away, selected, marks }); now.current = { place, away, selected, marks }; const started = useRef(Promise.withResolvers<void>());
   const setAway = (a: Away | null) => { now.current.away = a; setAwayState(a); };
   const say = useCallback((t: string) => { setToast(t); setTimeout(() => setToast((x) => x === t ? "" : x), 2600); }, []);
 
@@ -54,11 +55,11 @@ export function Reader({ ref, book, prefs, device, onPrefs, onDevice, onClose, o
   useEffect(() => { let on = true; if (script === "as-is") setConvert(null); else converter(script).then((f) => { if (on) setConvert(() => f); }, () => say("The other script could not be loaded.")); return () => { on = false; }; }, [script]);
 
   const onPlace = (p: Place, by: "user" | "jump" | "layout") => {
-    now.current.place = p; setPlace(p); if (by !== "user") return; const a = now.current.away; lamp.current = null;
+    now.current.place = p; setPlace(p); if (by !== "user") return; const a = now.current.away;
     if (a?.by === "agent") return; if (a) setAway(null); setMoved(null); save(p.from);
   };
-  const jump = async (p: Position, found?: Span) => { await started.current.promise; const home = now.current.away?.home ?? now.current.place.from; if (matchMedia("(max-width: 640px)").matches) setPanel(null); setMoved(null); page.current!.unlight(); if (found) lamp.current = await page.current!.show(found); else await page.current!.goTo(p); if (pager.pageOf(home) !== pager.pageOf(now.current.place.from) || home.s !== now.current.place.from.s) setAway({ by: "you", home, explanation: "", span: null }); };
-  const goBack = async () => { const home = now.current.away?.home; setAway(null); page.current!.unlight(); lamp.current = null; if (home) await page.current!.goTo(home); };
+  const jump = async (p: Position, found?: Span) => { await started.current.promise; const home = now.current.away?.home ?? now.current.place.from; if (matchMedia("(max-width: 640px)").matches) setPanel(null); setMoved(null); page.current!.unlight(); if (found) await page.current!.show(found); else await page.current!.goTo(p); if (pager.pageOf(home) !== pager.pageOf(now.current.place.from) || home.s !== now.current.place.from.s) setAway({ by: "you", home, explanation: "", span: null }); };
+  const goBack = async () => { const home = now.current.away?.home; setAway(null); page.current!.unlight(); if (home) await page.current!.goTo(home); };
   const stay = () => { setAway(null); save(now.current.place.from); page.current!.unlight(); };
 
   const put = (m: Mark) => { setMarks((all) => all.some((x) => x.id === m.id) ? all.map((x) => x.id === m.id ? m : x) : [...all, m]); outbox.mark(m); };
@@ -66,7 +67,7 @@ export function Reader({ ref, book, prefs, device, onPrefs, onDevice, onClose, o
   const make = (over: Partial<Mark> & Span): Mark => ({ id: newId(), bookId: book.id, kind: "highlight", color: "yellow", quote: "", note: "", noteRev: 0, area: null, createdAt: Date.now(), updatedAt: Date.now(), ...over });
   const highlight = (color: Color, note = false) => { const s = now.current.selected; if (!s) return; const m = make({ ...s.span, color, quote: s.quote.slice(0, 20000), area: s.area }); put(m); page.current!.clearSelection(); setSelected(null); if (note) { setPanel("notes"); setEditing(m.id); } };
   const bookmark = marks.find((m) => m.kind === "bookmark" && m.s === place.from.s && m.o >= place.from.o && m.o <= Math.max(place.from.o, place.to.o - (pdf ? 0 : 1)));
-  const toggleBookmark = async () => { if (bookmark) return drop(bookmark); const quote = pdf ? "" : (await api.section(book.id, place.from.s).catch(() => "")); const text = quote ? new DOMParser().parseFromString(quote, "text/html").body.textContent!.slice(place.from.o, place.from.o + 90).replace(/\s+/g, " ").trim() : ""; put(make({ ...place.from, e: place.from.o, kind: "bookmark", quote: text })); };
+  const toggleBookmark = async () => { if (bookmark) return drop(bookmark); const quote = pdf ? "" : (await api.section(book.id, place.from.s).catch(() => "")); const text = quote ? new DOMParser().parseFromString(`<div xmlns="http://www.w3.org/1999/xhtml">${quote}</div>`, "application/xhtml+xml").documentElement.textContent!.slice(place.from.o, place.from.o + 90).replace(/\s+/g, " ").trim() : ""; put(make({ ...place.from, e: place.from.o, kind: "bookmark", quote: text })); };
   const askAbout = () => { if (canAsk()) ask(now.current.selected?.quote); else say("Your selection is shared with Relay. Ask about it in the chat."); };
 
   useImperativeHandle(ref, () => ({
@@ -76,11 +77,11 @@ export function Reader({ ref, book, prefs, device, onPrefs, onDevice, onClose, o
       try {
         await started.current.promise; signal.throwIfAborted();
         setPanel((p) => matchMedia("(max-width: 640px)").matches ? null : p); setSelected(null); setMoved(null); const home = now.current.away?.home ?? now.current.place.from;
-        if (!spans.length) return; const span = spans[0]; setAway({ by: "agent", home, explanation, span }); lamp.current = await page.current!.show(span, signal); record("passage.show", "succeeded");
+        if (!spans.length) return; const span = spans[0]; setAway({ by: "agent", home, explanation, span }); await page.current!.show(span, signal); record("passage.show", "succeeded");
       } catch (e) { record("passage.show", "failed", "not-shown"); throw e; }
     },
     context() { const { place: p, selected: s, away: a } = now.current; return { bookId: book.id, title: book.title, author: book.author, format: book.format, page: pager.pageOf(p.from), pages: pager.pages, chapter: chapterAt(book.toc, p.from)?.title ?? "", onScreen: targetId({ ...p.from, e: Math.max(p.from.o + 1, p.to.s === p.from.s ? p.to.o : p.from.o + 1) }), ...(a ? { readingPage: pager.pageOf(a.home) } : {}), ...(s && !s.area ? { selectionTarget: targetId(s.span) } : {}) }; },
-    selection: () => now.current.selected?.quote || undefined, target: () => lamp.current?.isConnected ? lamp.current : root.current,
+    selection: () => now.current.selected?.quote || undefined, target: () => { const l = root.current?.querySelector(".lamp"); return l?.querySelector(".lane") ?? l ?? root.current; },
   }), [book, pager]);
 
   useEffect(() => {

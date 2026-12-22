@@ -137,7 +137,9 @@ export class Flow {
   #lightUp(span: Span) {
     const b = this.#body.getBoundingClientRect(), h = this.#host.getBoundingClientRect(), all = lineBoxes(this.range(span.o, Math.min(span.e, this.#length))!.getClientRects(), this.#layout.vertical);
     const seen = all.filter((r) => r.left < h.right && r.left + r.width > h.left && r.top < h.bottom && r.top + r.height > h.top);
-    return light(this.#body, (seen.length ? seen : all).map((r) => ({ ...r, left: r.left - b.left, top: r.top - b.top })), this.#layout.vertical);
+    const boxes = (seen.length ? seen : all).map((r) => ({ ...r, left: r.left - b.left, top: r.top - b.top })); if (this.#layout.vertical) return light(this.#body, boxes, true);
+    const W = this.#host.clientWidth, w = this.#columns === 2 ? (W - this.#layout.gap) / 2 : W, step = w + this.#layout.gap, at = this.#layout.scroll ? [0] : boxes.map((r) => Math.floor((r.left + 1) / step)), first = Math.min(...at);
+    return light(this.#body, boxes, false, { left: first * step, width: (Math.max(...at) - first) * step + w });
   }
   #relight() { if (!this.#lamp) return; const { span } = this.#lamp; this.#lamp.element.remove(); if (span.s !== this.#section) { this.#lamp = null; return; } const { element } = this.#lightUp(span); element.getAnimations({ subtree: true }).forEach((a) => a.finish()); this.#lamp = { span, element }; }
   get lamp() { return this.#lamp?.element ?? null; }

@@ -12,7 +12,7 @@ import { DESK, PHONE, start } from "./harness.ts";
 
 let a: Awaited<ReturnType<typeof start>>, parent: Server, origin = "", id = "", paper = "", hit: { s: number; o: number; e: number }; const EXPLAIN = "The cold layer never mixes, which is the point of the chapter.";
 before(async () => {
-  parent = createServer((q, r) => { const js = q.url === "/app-bridge.js"; r.writeHead(200, { "content-type": js ? "text/javascript" : "text/html" }).end(js ? readFileSync(join(import.meta.dirname, "relay-parent/app-bridge.js")) : `<!doctype html><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style><script>
+  parent = createServer((q, r) => { const js = q.url === "/app-bridge.js"; r.writeHead(200, { "content-type": js ? "text/javascript" : "text/html" }).end(js ? readFileSync(join(import.meta.dirname, "relay-parent/app-bridge.js")) : `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style><script>
     window.got=[];let gen=0,n=0;const wait={};addEventListener('message',e=>{const d=e.data;got.push(d);if(d.context){gen=d.context.generation;window.context=d.context}if(d.type==='relay.presented')wait[d.commandId]?.(d)});
     window.present=(intent)=>new Promise(ok=>{const id='c'+n++;wait[id]=ok;frames[0].postMessage({version:2,token:'tok',type:'relay.present',commandId:id,expectedGeneration:gen,intent},'*')});</script><iframe sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="${a.url}/_relay/view?token=tok&parentOrigin=${encodeURIComponent(origin)}"></iframe>`); });
   await new Promise<void>((ok) => parent.listen(0, "127.0.0.1", ok)); origin = `http://127.0.0.1:${(parent.address() as AddressInfo).port}`; a = await start([origin]);
@@ -26,7 +26,8 @@ for (const [name, device] of [["computer", DESK], ["phone", PHONE]] as const) te
   a.store.setProgress(id, { s: 0, o: 300, at: Date.now(), device: "me", deviceName: "me" }); const [p, f] = await enter(device);
   const r = await present(p, { viewId: "reader", state: { bookId: id }, targetIds: [targetId(hit)], explanation: EXPLAIN }); assert.equal(r.status, "applied", r.error); assert.equal(r.context.state.bookId, id);
   const lamp = await f.locator(".lamp i").first().boundingBox(), view = await f.locator(".flow").boundingBox(); assert.ok(lamp && view && lamp.x >= view.x - 6 && lamp.x + lamp.width <= view.x + view.width + 8, "the light is on the page"); await f.locator(`[data-relay-explanation]:has-text("${EXPLAIN}")`).waitFor();
-  await p.screenshot({ path: `tmp/shots/agent-${name}.png` }).catch(() => {});
+  const note = (await f.locator("[data-relay-explanation]").boundingBox())!, line = (await f.locator(".lane").boundingBox())!; assert.ok(note.y >= line.y + line.height || note.y + note.height <= line.y || note.x >= line.x + line.width || note.x + note.width <= line.x, "the explanation leaves the sentence readable");
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/agent-${name}.png` });
   await p.waitForTimeout(300); assert.equal(a.store.book(id).progress!.o, 300, "the agent's page does not count as read"); const before = a.store.marks(id).length;
   await f.locator("text=Save as note").click(); await p.waitForTimeout(400); const saved = a.store.marks(id); assert.equal(saved.length, before + 1); assert.deepEqual([saved.at(-1)!.note, saved.at(-1)!.quote], [EXPLAIN, "kept its cold all summer"]);
   await f.locator(".away >> text=Back to p. 1").click(); await f.locator("text=The pond was").waitFor(); assert.equal(await f.locator(".lamp").count(), 0);

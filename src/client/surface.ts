@@ -40,11 +40,13 @@ export function lineBoxes(rects: Iterable<DOMRect>, vertical = false): { left: n
   }
   return out.map((l) => ({ left: l.left, top: l.top, width: l.right - l.left, height: l.bottom - l.top }));
 }
-/** The agent's light: each line is drawn in reading order, then rests as a soft wash. */
-export function light(parent: HTMLElement, boxes: { left: number; top: number; width: number; height: number }[], vertical = false): { element: HTMLElement; done: Promise<unknown> } {
+/** The agent's light: each line is drawn in reading order, then rests as a soft wash. `lane` is the width of the text around it:
+ * the explanation is placed beside or below the lane, so it does not cover the rest of the sentence. */
+export function light(parent: HTMLElement, boxes: { left: number; top: number; width: number; height: number }[], vertical = false, lane?: { left: number; width: number }): { element: HTMLElement; done: Promise<unknown> } {
   const element = document.createElement("div"); element.className = "lamp"; element.setAttribute("aria-hidden", "true");
   const x = Math.min(...boxes.map((b) => b.left)), y = Math.min(...boxes.map((b) => b.top));
   Object.assign(element.style, { left: `${x}px`, top: `${y}px`, width: `${Math.max(...boxes.map((b) => b.left + b.width)) - x}px`, height: `${Math.max(...boxes.map((b) => b.top + b.height)) - y}px` });
+  if (lane) { const b = document.createElement("b"); b.className = "lane"; Object.assign(b.style, { left: `${lane.left - x}px`, width: `${lane.width}px` }); element.append(b); }
   parent.append(element); const still = calm(); const step = Math.min(110, 700 / boxes.length); const running: Promise<unknown>[] = [];
   boxes.forEach((b, i) => {
     const line = document.createElement("i"); Object.assign(line.style, { left: `${b.left - x - 3}px`, top: `${b.top - y - 1}px`, width: `${b.width + 6}px`, height: `${b.height + 2}px`, transformOrigin: vertical ? "top" : "left" }); element.append(line);

@@ -14,7 +14,7 @@ export const api = {
   books: () => call<{ books: BookSummary[] }>("/api/books").then((r) => r.books),
   book: (id: string) => call<BookDetail>(`/api/books/${id}`),
   /** Kept in memory, so a book that was opened stays readable when the connection drops. */
-  section(id: string, s: number) { const key = `${id}/${s}`; let p = sections.get(key); if (!p) { p = call<{ html: string }>(`/api/books/${id}/sections/${s}`).then((r) => r.html); sections.set(key, p); p.catch(() => sections.delete(key)); } return p; },
+  section(id: string, s: number) { const key = `${id}/${s}`; let p = sections.get(key); if (!p) { p = call<{ html: string }>(`/api/books/${id}/sections/${s}`).then((r) => r.html.replaceAll(/(<img\b[^>]*? src=")(?=[^"/:]+")/g, `$1/api/books/${id}/files/`)); sections.set(key, p); p.catch(() => sections.delete(key)); } return p; },
   forget(id: string) { for (const k of sections.keys()) if (!k.startsWith(id)) sections.delete(k); },
   update: (id: string, change: Partial<Pick<BookSummary, "title" | "author" | "finished" | "collections">>) => call<BookSummary>(`/api/books/${id}`, json("PATCH", change)),
   remove: (id: string) => call(`/api/books/${id}`, { method: "DELETE" }),

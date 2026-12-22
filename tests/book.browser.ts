@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import type { Page } from "playwright-core";
 import { epub } from "./fixtures.ts";
 import { DESK, PHONE, start } from "./harness.ts";
@@ -42,5 +43,10 @@ test("books can be added, searched, edited and deleted without the browser's own
   await p.click("[aria-label='Actions for Second Book']"); await p.click("text=Edit title"); await p.fill("text=Title >> input", "Renamed"); await p.keyboard.press("Enter"); await p.waitForSelector(".bt:text('Renamed')");
   await p.click("[aria-label='Actions for Renamed']"); await p.click("text=Delete from server"); await p.click(".dialog >> text=/^Delete$/"); await p.waitForSelector(".bt:text('Renamed')", { state: "detached" }); assert.equal(a.store.list().length, 1);
   a.problems.splice(0, a.problems.length, ...a.problems.filter((x) => !x.includes("422")));
+});
+test("pictures inside a chapter load", async () => {
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="; const zip = unzipSync(epub({ title: "Pictures" })), part = Object.keys(zip).find((n) => /\.xhtml$/.test(n) && strFromU8(zip[n]).includes("The pond was"))!;
+  zip["O/dot.png"] = Buffer.from(png, "base64"); zip[part] = strToU8(strFromU8(zip[part]).replace(/<p/, '<p><img src="../dot.png" alt="dot"/></p><p')); const b = await a.store.add(zipSync({ mimetype: [zip.mimetype, { level: 0 }], ...Object.fromEntries(Object.entries(zip).filter(([n]) => n !== "mimetype")) }), "pictures.epub");
+  const p = await a.open(); await p.click(".book:has-text('Pictures') .open"); await p.waitForFunction(() => { const i = document.querySelector<HTMLImageElement>(".bk img"); return !!i && i.complete && i.naturalWidth === 1; }); await p.click("[aria-label='Add bookmark']"); await p.waitForTimeout(300); assert.match(a.store.marks(b.id)[0].quote, /pond/i);
 });
 test("nothing failed in the page", () => assert.deepEqual(a.problems, []));
