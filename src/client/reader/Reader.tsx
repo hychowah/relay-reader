@@ -4,7 +4,7 @@ import type { BookDetail, Color, Mark, Position, Prefs, Progress, ServerEvent, S
 import { api } from "../api.ts";
 import { BookPage } from "../book/BookPage.tsx";
 import { deviceId, deviceName, MARGINS, newId, recall, remember, SIZES, SPACINGS, type DevicePrefs } from "../device.ts";
-import { PdfPage } from "../pdf/PdfPage.tsx";
+import type { PdfPage } from "../pdf/PdfPage.tsx";
 import { ask, canAsk, inRelay, record } from "../relay.ts";
 import { converter } from "../script.ts";
 import type { Place, Selected, Surface } from "../surface.ts";
@@ -18,13 +18,13 @@ export interface ReaderHandle { /** The user's own way in from a search result o
 type PanelName = "contents" | "notes" | "look" | null;
 /** Away from the reading place. The agent's pages never count as read; your own jump counts once you read on from it. */
 interface Away { by: "agent" | "you"; home: Position; explanation: string; span: Span | null }
-interface Props { ref: Ref<ReaderHandle>; book: BookDetail; prefs: Prefs; device: DevicePrefs; onPrefs(p: Partial<Prefs>): void; onDevice(p: Partial<DevicePrefs>): void; onClose(): void; onChanged(): void }
+interface Props { ref: Ref<ReaderHandle>; book: BookDetail; /** Set whenever the book is a PDF. */ PdfPage: typeof PdfPage | null; prefs: Prefs; device: DevicePrefs; onPrefs(p: Partial<Prefs>): void; onDevice(p: Partial<DevicePrefs>): void; onClose(): void; onChanged(): void }
 
 const CHARTER = 'Charter, "Bitstream Charter", "Sitka Text", Cambria, "Noto Serif", Georgia, serif', FONTS = { charter: CHARTER, palatino: '"Palatino Linotype", Palatino, P052, "Book Antiqua", serif', sans: '"Avenir Next", "Segoe UI", Roboto, sans-serif' };
 // The last names before the generic one keep vertical text apart where the system's own fallback font has no vertical spacing.
 const CHINESE = { song: '"Songti TC", "Noto Serif CJK TC", "Noto Serif TC", "Noto Serif CJK SC", PMingLiU, SimSun, "Microsoft JhengHei", "Microsoft YaHei", "Droid Sans Fallback", serif', hei: '"PingFang TC", "Noto Sans CJK TC", "Microsoft JhengHei", "Microsoft YaHei", "Droid Sans Fallback", sans-serif', kai: '"Kaiti TC", BiauKai, DFKai-SB, KaiTi, STKaiti, "Microsoft JhengHei", "Microsoft YaHei", "Droid Sans Fallback", serif' };
 
-export function Reader({ ref, book, prefs, device, onPrefs, onDevice, onClose, onChanged }: Props) {
+export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, onClose, onChanged }: Props) {
   const page = useRef<Surface>(null), root = useRef<HTMLElement>(null), pdf = book.format === "pdf", chinese = !pdf && /^(zh|yue|cmn)/i.test(book.language);
   const pager = useMemo(() => makePager(book.lengths, pdf ? null : book.pages > 1 ? Math.max(1, Math.ceil(book.lengths.reduce((a, b) => a + b, 0) / book.pages)) : pageSize("")), [book, pdf]);
   const [marks, setMarks] = useState<Mark[]>([]), [place, setPlace] = useState<Place>({ from: book.progress ?? { s: 0, o: 0 }, to: book.progress ?? { s: 0, o: 0 } });
@@ -108,7 +108,7 @@ export function Reader({ ref, book, prefs, device, onPrefs, onDevice, onClose, o
     <div className="rmain">
       {panel === "contents" && <Contents book={book} pager={pager} at={place.from} marks={marks} tab={tab} onTab={setTab} onGo={(p, f) => void jump(p, f)} onClose={() => setPanel(null)} />}
       <div className="stage"><button type="button" className="turn" aria-label={vertical ? "Next page" : "Previous page"} onClick={() => vertical ? page.current!.next() : page.current!.prev()}><Icon name="back" /></button>
-        {pdf ? <PdfPage ref={page} book={book} marks={marks} view={device.pdfView} asPrinted={device.asPrinted} boxing={boxing} onBoxed={() => setBoxing(false)} events={events} />
+        {pdf ? PdfPage && <PdfPage ref={page} book={book} marks={marks} view={device.pdfView} asPrinted={device.asPrinted} boxing={boxing} onBoxed={() => setBoxing(false)} events={events} />
           : <div className="page" style={{ "--mg": `${margin}px` } as React.CSSProperties}><style>{book.css}</style><BookPage ref={page} book={book} marks={marks} convert={convert} lang={chinese ? script === "cn" ? "zh-Hans" : script === "tw" ? "zh-Hant" : book.language : book.language || undefined} layout={{ scroll: device.flow === "scroll", vertical, gap: vertical ? 40 : 84 }} look={`${size}/${spacing}/${family}/${margin}`} style={{ fontSize: size, lineHeight: spacing + (chinese ? 0.25 : 0), fontFamily: family }} events={events} /></div>}
         <button type="button" className="turn" aria-label={vertical ? "Previous page" : "Next page"} onClick={() => vertical ? page.current!.prev() : page.current!.next()}><Icon name="fwd" /></button></div>
       {panel === "notes" && <Notes book={book} pager={pager} marks={marks} editing={editing} onEdit={setEditing} onChange={put} onDelete={drop} onGo={(p) => void jump(p)} onClose={() => { setPanel(null); setEditing(null); }} saved={link.online && !link.waiting} />}

@@ -19,7 +19,7 @@ export function Panel({ side, title, onClose, children, tools }: { side: "left" 
 /** Asks in the page, because Relay's frame does not show the browser's own dialogs. */
 export function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose(): void }) {
   const ref = useRef<HTMLDivElement>(null); useEffect(() => { const before = document.activeElement as HTMLElement | null; (ref.current?.querySelector<HTMLElement>("input,[data-first]") ?? ref.current)?.focus(); return () => before?.focus?.(); }, []);
-  return <div className="veil" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="dialog" role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}><h2>{title}</h2>{children}</div></div>;
+  return <div className="veil" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="prompt" role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}><h2>{title}</h2>{children}</div></div>;
 }
 export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* Not allowed without HTTPS; the older way still works. */ }

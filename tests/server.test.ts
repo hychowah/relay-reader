@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { gunzipSync } from "node:zlib";
 import { createApp } from "../src/server/app.ts";
 import { Store } from "../src/server/store.ts";
 import type { BookDetail, Hit, Mark, Progress } from "../src/shared/types.ts";
@@ -75,4 +76,12 @@ test("other sites cannot change anything or frame the page", async () => {
   assert.equal((await send("/_relay/call", "POST", {}, H)).status, 403); assert.equal((await send("/api/books", "GET", undefined, { host: "evil.test" })).status, 421);
   assert.equal((await send("/_relay/view?token=x&parentOrigin=http://evil.test")).status, 403);
   assert.equal((await send(`/api/books/${book.id}/files/..%2Fcontent.json`)).status, 404);
+});
+
+test("the page's files travel compressed; live events and books already packed do not", async () => {
+  const code = "export const pond = 1;\n".repeat(200); mkdirSync(join(dir, "assets"), { recursive: true }); writeFileSync(join(dir, "assets/page.js"), code);
+  const ask = (path: string) => send(path, "GET", undefined, { ...H, "accept-encoding": "gzip" });
+  const packed = await ask("/assets/page.js"); assert.equal(packed.headers.get("content-encoding"), "gzip"); assert.equal(gunzipSync(await packed.arrayBuffer()).toString(), code);
+  assert.equal(await (await send("/assets/page.js")).text(), code);
+  for (const path of ["/api/events", `/api/books/${book.id}/original`]) { const r = await ask(path); assert.equal(r.status, 200); assert.equal(r.headers.get("content-encoding"), null, path); await r.body!.cancel(); }
 });

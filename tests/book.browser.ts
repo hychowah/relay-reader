@@ -41,7 +41,7 @@ test("books can be added, searched, edited and deleted without the browser's own
   const p = await a.open(); await p.click(".top >> text=Add books"); await p.setInputFiles("input[type=file]", [{ name: "two.epub", mimeType: "", buffer: Buffer.from(epub({ title: "Second Book" })) }, { name: "x.doc", mimeType: "", buffer: Buffer.from("nope") }]);
   await p.waitForSelector(".ups .ok"); await p.waitForSelector(".ups .bad:has-text('not supported')"); await p.fill("[aria-label=Search]", "shallows"); await p.waitForSelector("text=Inside your books"); await p.fill("[aria-label=Search]", "");
   await p.click("[aria-label='Actions for Second Book']"); await p.click("text=Edit title"); await p.fill("text=Title >> input", "Renamed"); await p.keyboard.press("Enter"); await p.waitForSelector(".bt:text('Renamed')");
-  await p.click("[aria-label='Actions for Renamed']"); await p.click("text=Delete from server"); await p.click(".dialog >> text=/^Delete$/"); await p.waitForSelector(".bt:text('Renamed')", { state: "detached" }); assert.equal(a.store.list().length, 1);
+  await p.click("[aria-label='Actions for Renamed']"); await p.click("text=Delete from server"); await p.click(".prompt >> text=/^Delete$/"); await p.waitForSelector(".bt:text('Renamed')", { state: "detached" }); assert.equal(a.store.list().length, 1);
   a.problems.splice(0, a.problems.length, ...a.problems.filter((x) => !x.includes("422")));
 });
 test("pictures inside a chapter load", async () => {

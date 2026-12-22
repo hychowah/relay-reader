@@ -74,6 +74,9 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   A note changed on two devices keeps both texts.
 - **No connection.** An open book is fetched in full, so it stays readable; changes wait in the browser's
   storage. Opening a book without a connection is not supported.
+- **The first load is small,** for a phone on a slow link: the server compresses what it sends, and `App.tsx` fetches
+  `src/client/pdf/` when a PDF is opened. Elsewhere import `pdf/` only as a type. pdf.js's styles arrive with it
+  and win over the page's rules of equal weight, so avoid its class names, such as `.dialog`, and its plain `:root`.
 - **Relay's frame** blocks `confirm()`, forms and downloads, so the page has its own dialogs, saves from
   buttons and opens files in a new tab. Relay is plain http, so the clipboard has a fallback.
 - **Relay's helper** treats each `updateContext` as the user taking over. Publish only the user's own changes.

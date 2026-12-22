@@ -6,6 +6,7 @@ import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { compress } from "hono/compress";
 import { streamSSE } from "hono/streaming";
 import { COLORS, type Area, type MarkInput, type Prefs, type Progress } from "../shared/types.ts";
 import { ImportError } from "./import/index.ts";
@@ -33,6 +34,7 @@ function prefs(b: Record<string, unknown>): Partial<Prefs> {
 export function createApp({ store, clientDir, relayOrigins, hosts = [], maxBytes = 500 * 1024 * 1024 }: AppOptions) {
   const app = new Hono(); const known = new Set(hosts.map((h) => h.toLowerCase()));
   const sameOrigin = (c: Context, origin: string) => { try { return new URL(origin).host === c.req.header("host"); } catch { return false; } };
+  app.use("*", compress()); // A phone away from home reads over a slow link.
   app.use("*", async (c, next) => {
     const host = (c.req.header("host") ?? "").toLowerCase().replace(/:\d+$/, "");
     if (!ipHost.test(host) && !known.has(host)) return c.json({ error: "Unknown host name. Add it to READER_HOSTS." }, 421);

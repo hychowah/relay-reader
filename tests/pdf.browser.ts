@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { paperPage, pdf } from "./fixtures.ts";
+import { epub, paperPage, pdf } from "./fixtures.ts";
 import { DESK, PHONE, start } from "./harness.ts";
 
 let a: Awaited<ReturnType<typeof start>>, id = ""; before(async () => { a = await start(); id = (await a.store.add(pdf([paperPage(1), paperPage(2)]), "paper.pdf")).id; }); after(() => a.stop());
@@ -23,5 +23,22 @@ test("a highlight in a PDF sits on its words at every zoom and view", async () =
 test("a figure can be boxed, marked and noted", async () => {
   a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(DESK); await p.click(".book .open"); await p.waitForSelector(".textLayer span"); await p.waitForTimeout(400); await p.click("[aria-label='Select a figure']"); await p.mouse.move(400, 300); await p.mouse.down(); await p.mouse.move(700, 460, { steps: 4 }); await p.mouse.up();
   await p.click(".selbar >> text=Note"); await p.fill("textarea", "The main figure"); await p.click("text=Done"); await p.waitForTimeout(300); const m = a.store.marks(id).find((x) => x.area)!; assert.equal(m.note, "The main figure"); assert.ok(m.area!.w > 100 && await p.locator(".pm.area").count() === 1);
+});
+test("the PDF code is fetched when a PDF is opened, not with the library", async () => {
+  const p = await a.open(PHONE); await p.waitForSelector(".book .open"); const code = () => p.evaluate(() => performance.getEntriesByType("resource").filter((r) => /pdf[^/]*\.m?js/i.test(r.name)).length);
+  assert.equal(await code(), 0); await p.click(".book .open"); await p.waitForSelector(".textLayer span"); assert.ok(await code() > 0);
+});
+test("when the PDF code cannot be fetched, the library says so and stays open", async () => {
+  const p = await a.open(PHONE); await p.waitForSelector(".book .open"); await p.route(/PdfPage.*\.js/, (r) => r.abort()); const before = a.problems.length;
+  await p.click(".book .open"); await p.waitForSelector("text=The PDF viewer could not be loaded"); assert.ok(await p.locator(".book .open").isVisible()); a.problems.splice(before);
+});
+test("another book opened while the PDF code is on its way stays open", async () => {
+  await a.store.add(epub(), "pond.epub"); const p = await a.open(PHONE); let send = () => {}; const held = new Promise<void>((ok) => { send = ok; }); await p.route(/PdfPage.*\.js/, async (r) => { await held; await r.continue(); });
+  const asked = p.waitForRequest(/PdfPage.*\.js/); await p.click(".book:has(.fmt) .open"); await asked; await p.click(".book:has-text('The Pond') .open"); await p.waitForSelector(".bk p");
+  const came = p.waitForResponse(/PdfPage.*\.js/); send(); await came; await p.waitForTimeout(300); assert.ok(await p.locator(".bk p").first().isVisible()); assert.equal(await p.locator(".pdfv").count(), 0);
+});
+test("a light theme stays light after a PDF is opened on a dark device", async () => {
+  const p = await a.open({ ...PHONE, colorScheme: "dark" }), scheme = () => p.evaluate(() => getComputedStyle(document.documentElement).colorScheme); assert.equal(await scheme(), "light");
+  await p.click(".book:has(.fmt) .open"); await p.waitForSelector(".textLayer span"); assert.equal(await scheme(), "light");
 });
 test("nothing failed in the page", () => assert.deepEqual(a.problems, []));
