@@ -5,7 +5,7 @@ import { api } from "../api.ts";
 import { BookPage } from "../book/BookPage.tsx";
 import { deviceId, deviceName, MARGINS, newId, recall, remember, SIZES, SPACINGS, type DevicePrefs } from "../device.ts";
 import type { PdfPage } from "../pdf/PdfPage.tsx";
-import { ask, canAsk, inRelay, record } from "../relay.ts";
+import { ask, canAsk, inRelay, record, tracked } from "../relay.ts";
 import { converter } from "../script.ts";
 import type { Place, Selected, Surface } from "../surface.ts";
 import { outbox, useConnection, useServerEvents } from "../sync.ts";
@@ -37,10 +37,11 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
   const save = useCallback((p: Position) => { const at = Date.now(); remember(`place.${book.id}`, { s: p.s, o: p.o }); outbox.progress(book.id, { s: p.s, o: p.o, at, device: deviceId, deviceName }); }, [book.id]);
   const load = useCallback(() => { api.marks(book.id).then((m) => setMarks(outbox.over(book.id, m)), () => setMarks((m) => outbox.over(book.id, m))); }, [book.id]);
   useEffect(() => {
-    load(); const from = book.progress, mine = recall<Position | null>(`place.${book.id}`, null); void page.current!.goTo(from ?? { s: 0, o: 0 }).finally(() => started.current.resolve());
+    load(); const from = book.progress, mine = recall<Position | null>(`place.${book.id}`, null), closed = new AbortController(); void tracked("book.render", () => page.current!.goTo(from ?? { s: 0, o: 0 }), closed.signal).finally(() => started.current.resolve());
     if (from && from.device !== deviceId) setMoved({ text: `Opened at your latest page, read on ${from.deviceName} ${ago(from.at)}.`, back: mine && pager.pageOf(mine) !== pager.pageOf(from) ? mine : null });
     // Fetch the rest of the book quietly, so it stays readable if the connection drops.
-    if (pdf) return; api.forget(book.id); let on = true; void (async () => { await new Promise((ok) => setTimeout(ok, 1500)); for (let s = 0; on && s < book.lengths.length; s++) await api.section(book.id, s).catch(() => {}); })(); return () => { on = false; };
+    if (!pdf) { api.forget(book.id); void (async () => { await new Promise((ok) => setTimeout(ok, 1500)); for (let s = 0; !closed.signal.aborted && s < book.lengths.length; s++) await api.section(book.id, s).catch(() => {}); })(); }
+    return () => closed.abort();
   }, [book.id]);
   useServerEvents(useCallback((e: ServerEvent) => {
     if (e.type === "library" || (e.type === "marks" && e.bookId === book.id)) load();
@@ -49,21 +50,24 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
   const follow = (p: Progress) => {
     const at = now.current.away?.home ?? now.current.place.from; if (pager.pageOf(p) === pager.pageOf(at)) return;
     // Someone looking at this screen is not moved under their eyes; a screen nobody looks at follows along.
-    if (document.hidden && !now.current.away) { void page.current?.goTo(p); setMoved({ text: `Moved to page ${pager.pageOf(p)}, read on ${p.deviceName}.`, back: at }); } else setMoved({ text: `You read to page ${pager.pageOf(p)} on ${p.deviceName}.`, back: null, go: p });
+    if (document.hidden && !now.current.away) { if (page.current) void move(p); setMoved({ text: `Moved to page ${pager.pageOf(p)}, read on ${p.deviceName}.`, back: at }); } else setMoved({ text: `You read to page ${pager.pageOf(p)} on ${p.deviceName}.`, back: null, go: p });
   };
   const script = chinese ? device.script[book.id] ?? "as-is" : "as-is";
   useEffect(() => { let on = true; if (script === "as-is") setConvert(null); else converter(script).then((f) => { if (on) setConvert(() => f); }, () => say("The other script could not be loaded.")); return () => { on = false; }; }, [script]);
 
   const onPlace = (p: Place, by: "user" | "jump" | "layout") => {
+    const last = now.current.place.from; if (by === "user" && (last.s !== p.from.s || last.o !== p.from.o)) record("page.turn");
     now.current.place = p; setPlace(p); if (by !== "user") return; const a = now.current.away;
     if (a?.by === "agent") return; if (a) setAway(null); setMoved(null); save(p.from);
   };
-  const jump = async (p: Position, found?: Span) => { await started.current.promise; const home = now.current.away?.home ?? now.current.place.from; if (matchMedia("(max-width: 640px)").matches) setPanel(null); setMoved(null); page.current!.unlight(); if (found) await page.current!.show(found); else await page.current!.goTo(p); if (pager.pageOf(home) !== pager.pageOf(now.current.place.from) || home.s !== now.current.place.from.s) setAway({ by: "you", home, explanation: "", span: null }); };
-  const goBack = async () => { const home = now.current.away?.home; setAway(null); page.current!.unlight(); if (home) await page.current!.goTo(home); };
+  /** Any move but turning a page or the agent's: to a place, or to words that are then lit. */
+  const move = (p: Position, found?: Span) => tracked("page.jump", async () => { if (found) await page.current!.show(found); else await page.current!.goTo(p); });
+  const jump = async (p: Position, found?: Span) => { await started.current.promise; const home = now.current.away?.home ?? now.current.place.from; if (matchMedia("(max-width: 640px)").matches) setPanel(null); setMoved(null); page.current!.unlight(); await move(p, found); if (pager.pageOf(home) !== pager.pageOf(now.current.place.from) || home.s !== now.current.place.from.s) setAway({ by: "you", home, explanation: "", span: null }); };
+  const goBack = async () => { const home = now.current.away?.home; setAway(null); page.current!.unlight(); if (home) await move(home); };
   const stay = () => { setAway(null); save(now.current.place.from); page.current!.unlight(); };
 
-  const put = (m: Mark) => { setMarks((all) => all.some((x) => x.id === m.id) ? all.map((x) => x.id === m.id ? m : x) : [...all, m]); outbox.mark(m); };
-  const drop = (m: Mark) => { setMarks((all) => all.filter((x) => x.id !== m.id)); outbox.unmark(m); };
+  const put = (m: Mark) => { const note = now.current.marks.find((x) => x.id === m.id)?.note ?? ""; setMarks((all) => all.some((x) => x.id === m.id) ? all.map((x) => x.id === m.id ? m : x) : [...all, m]); outbox.mark(m); record(m.kind === "bookmark" ? "bookmark.save" : m.note !== note ? "note.save" : "highlight.save"); };
+  const drop = (m: Mark) => { setMarks((all) => all.filter((x) => x.id !== m.id)); outbox.unmark(m); record(m.kind === "bookmark" ? "bookmark.remove" : "highlight.remove"); };
   const make = (over: Partial<Mark> & Span): Mark => ({ id: newId(), bookId: book.id, kind: "highlight", color: "yellow", quote: "", note: "", noteRev: 0, area: null, createdAt: Date.now(), updatedAt: Date.now(), ...over });
   const highlight = (color: Color, note = false) => { const s = now.current.selected; if (!s) return; const m = make({ ...s.span, color, quote: s.quote.slice(0, 20000), area: s.area }); put(m); page.current!.clearSelection(); setSelected(null); if (note) { setPanel("notes"); setEditing(m.id); } };
   const bookmark = marks.find((m) => m.kind === "bookmark" && m.s === place.from.s && m.o >= place.from.o && m.o <= Math.max(place.from.o, place.to.o - (pdf ? 0 : 1)));
@@ -72,14 +76,11 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
 
   useImperativeHandle(ref, () => ({
     jump: (p) => jump(p, p.e !== undefined && p.e > p.o ? { ...p, e: p.e } : undefined),
-    async show(spans, explanation, signal) {
-      record("passage.show", "started");
-      try {
-        await started.current.promise; signal.throwIfAborted();
-        setPanel((p) => matchMedia("(max-width: 640px)").matches ? null : p); setSelected(null); setMoved(null); const home = now.current.away?.home ?? now.current.place.from;
-        if (!spans.length) return; const span = spans[0]; setAway({ by: "agent", home, explanation, span }); await page.current!.show(span, signal); record("passage.show", "succeeded");
-      } catch (e) { record("passage.show", "failed", "not-shown"); throw e; }
-    },
+    show: (spans, explanation, signal) => tracked("passage.show", async () => {
+      await started.current.promise; signal.throwIfAborted();
+      setPanel((p) => matchMedia("(max-width: 640px)").matches ? null : p); setSelected(null); setMoved(null); const home = now.current.away?.home ?? now.current.place.from;
+      if (!spans.length) return; const span = spans[0]; setAway({ by: "agent", home, explanation, span }); await page.current!.show(span, signal);
+    }, signal),
     context() { const { place: p, selected: s, away: a } = now.current; return { bookId: book.id, title: book.title, author: book.author, format: book.format, page: pager.pageOf(p.from), pages: pager.pages, chapter: chapterAt(book.toc, p.from)?.title ?? "", onScreen: targetId({ ...p.from, e: Math.max(p.from.o + 1, p.to.s === p.from.s ? p.to.o : p.from.o + 1) }), ...(a ? { readingPage: pager.pageOf(a.home) } : {}), ...(s && !s.area ? { selectionTarget: targetId(s.span) } : {}) }; },
     selection: () => now.current.selected?.quote || undefined, target: () => { const l = root.current?.querySelector(".lamp"); return l?.querySelector(".lane") ?? l ?? root.current; },
   }), [book, pager]);
@@ -104,7 +105,7 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
   return <section className={`reader${bars ? " bars" : ""}`} ref={root} aria-label={book.title}>
     <header className="rbar"><IconButton name="back" label="Back to the library" onClick={onClose}>Library</IconButton><IconButton name="list" label="Contents, bookmarks and search" on={panel === "contents"} onClick={() => toggle("contents")} /><p className="rt"><b>{book.title}</b><span>{chapter?.title}</span></p>{pdf && <IconButton name="box" label="Select a figure" on={boxing} onClick={() => setBoxing(!boxing)} />}<button type="button" className={`ib bmk${bookmark ? " on" : ""}`} aria-label={bookmark ? "Remove bookmark" : "Add bookmark"} title={bookmark ? "Remove bookmark" : "Add bookmark"} aria-pressed={!!bookmark} onClick={toggleBookmark}><Icon name="mark" /></button><IconButton name="note" label="Highlights and notes" on={panel === "notes"} onClick={() => toggle("notes")} /><IconButton name="aa" label={pdf ? "Page view" : "Text and theme"} on={panel === "look"} onClick={() => toggle("look")} /></header>
     {!link.online && <p className="notice" role="status"><Icon name="off" /><span>No connection. Keep reading{link.waiting ? `: ${link.waiting} ${link.waiting === 1 ? "change is" : "changes are"} saved here and will sync when you are back.` : "."}</span></p>}
-    {moved && !away && <p className="notice" role="status"><Icon name="sync" /><span>{moved.text}</span>{moved.go && <button type="button" className="lnk" onClick={() => { const p = moved.go!; setMoved(null); void page.current!.goTo(p); remember(`place.${book.id}`, { s: p.s, o: p.o }); }}>Go there</button>}{moved.back && <button type="button" className="lnk" onClick={() => { const p = moved.back!; setMoved(null); void page.current!.goTo(p).then(() => save(p)); }}>Back to p. {pager.pageOf(moved.back)}</button>}<IconButton name="x" label="Dismiss" onClick={() => setMoved(null)} /></p>}
+    {moved && !away && <p className="notice" role="status"><Icon name="sync" /><span>{moved.text}</span>{moved.go && <button type="button" className="lnk" onClick={() => { const p = moved.go!; setMoved(null); void move(p); remember(`place.${book.id}`, { s: p.s, o: p.o }); }}>Go there</button>}{moved.back && <button type="button" className="lnk" onClick={() => { const p = moved.back!; setMoved(null); void move(p).then(() => save(p)); }}>Back to p. {pager.pageOf(moved.back)}</button>}<IconButton name="x" label="Dismiss" onClick={() => setMoved(null)} /></p>}
     <div className="rmain">
       {panel === "contents" && <Contents book={book} pager={pager} at={place.from} marks={marks} tab={tab} onTab={setTab} onGo={(p, f) => void jump(p, f)} onClose={() => setPanel(null)} />}
       <div className="stage" onContextMenu={(e) => {

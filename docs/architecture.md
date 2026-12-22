@@ -30,7 +30,7 @@ Changing either rule moves saved highlights; it needs a new import of the librar
 | `src/client/reader/` | The reader around a page: bars, panels, selection tools, the way back |
 | `src/client/library/` | Library and notebook |
 | `src/client/sync.ts` | Changes waiting for a connection, and live events |
-| `src/client/relay.ts` | The link to Relay: context, presenting, Ask |
+| `src/client/relay.ts` | The link to Relay: context, presenting, Ask, and what a bug recording is told |
 | `tests/fixtures.ts`, `tests/harness.ts` | Made-up books, and a real server with a browser, for the tests |
 | `tests/relay-parent/app-bridge.js` | A copy of Relay's `public/app-bridge.js`; copy it again when Relay's changes |
 
@@ -44,6 +44,8 @@ Changing either rule moves saved highlights; it needs a new import of the librar
 - **A new screen:** its own folder in `src/client/`, opened by `App.tsx`.
 - **A call to the server:** a route in `app.ts` and a function in `src/client/api.ts`. What the agent may read goes
   in `src/server/relay.ts`.
+- **An action or handled failure worth a bug report:** a name in `Activity` in `src/client/relay.ts`, recorded where
+  the outcome is known.
 - **A rule about text or positions:** `src/shared/`, once.
 
 ## Boundaries

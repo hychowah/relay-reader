@@ -28,6 +28,6 @@ export const api = {
   /** Uploads with progress, which `fetch` cannot report. */
   upload: (file: File, onProgress: (f: number) => void) => new Promise<{ id: string; duplicate: boolean }>((ok, no) => {
     const x = new XMLHttpRequest(); x.open("POST", `/api/books?name=${encodeURIComponent(file.name)}`); x.setRequestHeader("Content-Type", "application/octet-stream"); x.upload.onprogress = (e) => onProgress(e.total ? e.loaded / e.total : 0);
-    x.onload = () => { let b: { id?: string; error?: string } = {}; try { b = JSON.parse(x.responseText); } catch { /* handled below */ } if (x.status < 300 && b.id) ok(b as never); else no(new Error(b.error ?? "The server could not add this file.")); }; x.onerror = () => no(new Error("The upload was cut off. Try again.")); x.send(file);
+    x.onload = () => { let b: { id?: string; error?: string } = {}; try { b = JSON.parse(x.responseText); } catch { /* handled below */ } if (x.status < 300 && b.id) ok(b as never); else no(new ApiError(x.status, b.error ?? "The server could not add this file.")); }; x.onerror = () => no(new ApiError(0, "The upload was cut off. Try again.")); x.send(file);
   }),
 };

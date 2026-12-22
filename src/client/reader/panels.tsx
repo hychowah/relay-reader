@@ -3,6 +3,7 @@ import { chapterAt, type Pager } from "../../shared/text.ts";
 import type { BookDetail, Hit, Mark, Position, Prefs } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import type { DevicePrefs } from "../device.ts";
+import { tracked } from "../relay.ts";
 import { colorName } from "../surface.ts";
 import { Choice, Icon, Panel, Swatches } from "../ui.tsx";
 
@@ -18,7 +19,7 @@ export function Contents({ book, pager, at, marks, tab, onTab, onGo, onClose }: 
 }
 function Find({ book, onGo }: { book: BookDetail; onGo(p: Position, found: Hit): void }) {
   const [q, setQ] = useState(""), [r, setR] = useState<{ hits: Hit[]; total: number; error?: string } | null>(null);
-  useEffect(() => { if (!q.trim()) return setR(null); const stop = new AbortController(), t = setTimeout(() => { api.search(book.id, q, stop.signal).then(setR, (e: Error) => { if (!stop.signal.aborted) setR({ hits: [], total: 0, error: e.message }); }); }, 220); return () => { clearTimeout(t); stop.abort(); }; }, [q, book.id]);
+  useEffect(() => { if (!q.trim()) return setR(null); const stop = new AbortController(), t = setTimeout(() => { tracked("book.search", () => api.search(book.id, q, stop.signal), stop.signal).then(setR, (e: Error) => { if (!stop.signal.aborted) setR({ hits: [], total: 0, error: e.message }); }); }, 220); return () => { clearTimeout(t); stop.abort(); }; }, [q, book.id]);
   return <><label className="field"><Icon name="search" /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search in this book" aria-label="Search in this book" /></label>
     {r && <p className="hint" role="status">{r.error ?? (r.total ? `${r.total} ${r.total === 1 ? "place" : "places"}${r.total > r.hits.length ? `, the first ${r.hits.length} shown` : ""}` : "Not found. Try fewer words, or part of a word.")}</p>}
     <ol className="toc">{r?.hits.map((h) => <li key={`${h.s}:${h.o}`}><button type="button" onClick={() => onGo(h, h)}><span>{h.chapter}<small>{h.before}<mark>{h.match}</mark>{h.after}</small></span><span className="pg">{h.page}</span></button></li>)}</ol></>;

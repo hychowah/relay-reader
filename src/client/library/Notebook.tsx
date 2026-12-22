@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { COLORS, type Color, type Position, type ServerEvent } from "../../shared/types.ts";
 import { api, type NotebookGroup } from "../api.ts";
+import { tracked } from "../relay.ts";
 import { colorName } from "../surface.ts";
 import { useServerEvents } from "../sync.ts";
 import { copyText } from "../ui.tsx";
 
 export function Notebook({ query, onOpen }: { query: string; onOpen(id: string, at: Position): void }) {
   const [groups, setGroups] = useState<NotebookGroup[] | null>(null), [error, setError] = useState(""), [book, setBook] = useState(""), [color, setColor] = useState<Color | null>(null), [said, setSaid] = useState("");
-  const load = useCallback(() => { api.notebook().then((g) => { setGroups(g); setError(""); }, (e: Error) => setError(e.message)); }, []); useEffect(load, [load]); useServerEvents(useCallback((e: ServerEvent) => { if (e.type === "marks" || e.type === "library") load(); }, [load]));
+  const load = useCallback(() => { tracked("notebook.load", api.notebook).then((g) => { setGroups(g); setError(""); }, (e: Error) => setError(e.message)); }, []); useEffect(load, [load]); useServerEvents(useCallback((e: ServerEvent) => { if (e.type === "marks" || e.type === "library") load(); }, [load]));
   const q = query.trim().toLowerCase(), shown = (groups ?? []).filter((g) => !book || g.book.id === book).map((g) => ({ ...g, marks: g.marks.filter((m) => (!color || m.color === color) && (!q || `${m.quote} ${m.note}`.toLowerCase().includes(q))) })).filter((g) => g.marks.length), total = (groups ?? []).reduce((n, g) => n + g.marks.length, 0), path = `/api/export.md${book ? `?book=${book}` : ""}`;
   return <div className="nb"><nav className="nbb" aria-label="Books with notes"><button type="button" className={book ? "" : "cur"} onClick={() => setBook("")}><span>All books</span><span>{total}</span></button>{groups?.map((g) => <button type="button" key={g.book.id} className={book === g.book.id ? "cur" : ""} onClick={() => setBook(g.book.id)}><span>{g.book.title}</span><span>{g.marks.length}</span></button>)}</nav>
     <main className="feed"><div className="ftools"><select className="nbsel" value={book} onChange={(e) => setBook(e.target.value)} aria-label="Book"><option value="">All books</option>{groups?.map((g) => <option key={g.book.id} value={g.book.id}>{g.book.title}</option>)}</select><div className="fc" role="group" aria-label="Colour"><button type="button" className={`chip${color ? "" : " on"}`} aria-pressed={!color} onClick={() => setColor(null)}>All colours</button>{COLORS.map((c) => <button type="button" key={c} className={`sw ${colorName[c]}${color === c ? " on" : ""}`} aria-label={`Only ${c}`} aria-pressed={color === c} onClick={() => setColor(color === c ? null : c)} />)}</div>

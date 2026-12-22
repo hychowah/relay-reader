@@ -16,7 +16,29 @@ export function setPresenter(p: Presenter) { presenter = p; }
 export const canAsk = () => !!bridge?.ask;
 /** Opens Relay's chat, ready to type. The selection goes with the question as part of the context. */
 export const ask = () => bridge?.ask?.();
-export const record = (name: string, phase: "started" | "succeeded" | "failed", code?: string) => bridge?.recordActivity?.(name, { phase, ...(code ? { code } : {}) });
+
+/** Everything a Relay bug recording can say about the reader. Fixed names only: never titles, searches or note text.
+ *  `book.open` ends when the reader is up, `book.render` when its first page shows. Marks count once they are applied
+ *  on this device; trouble in sending them shows as `change.send` or `connection`. */
+type Activity = "book.open" | "book.render" | "book.import" | "page.turn" | "page.jump" | "passage.show" | "book.search" | "library.search" | "notebook.load"
+  | "highlight.save" | "highlight.remove" | "note.save" | "bookmark.save" | "bookmark.remove" | "change.send" | "connection";
+/** The reason for a failure, from the error's HTTP status if it has one. The message stays here: it can hold book data. */
+function reason(error: unknown) {
+  const status = (error as { status?: unknown } | null)?.status; if (typeof status !== "number") return "unexpected";
+  return status === 0 ? "unreachable" : status >= 500 ? "server-error" : status >= 400 ? "refused" : "unexpected";
+}
+const failed = (name: Activity, code: string) => bridge?.recordActivity?.(name, { phase: "failed", code });
+/** An action that has been applied or, given the error, a failure the reader handled. */
+export function record(name: Activity, error?: unknown) { if (error === undefined) bridge?.recordActivity?.(name, { phase: "succeeded" }); else failed(name, reason(error)); }
+/** Slow work: records its start and its end, and passes on its result or error unchanged. It ends as
+ *  `interrupted` as soon as its signal is aborted, since work that was given up may never settle. */
+export async function tracked<T>(name: Activity, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const stop = () => failed(name, "interrupted"); bridge?.recordActivity?.(name, { phase: "started" });
+  if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop, { once: true });
+  try { const result = await work(); if (!signal?.aborted) record(name); return result; }
+  catch (error) { if (!signal?.aborted) failed(name, reason(error)); throw error; }
+  finally { signal?.removeEventListener("abort", stop); }
+}
 /** Relay takes every update as the user taking over, so only the user's own changes are published. */
 export function publish() {
   if (!bridge || presenting) return; clearTimeout(timer);

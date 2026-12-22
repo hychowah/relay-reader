@@ -3,12 +3,13 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { Mark, MarkInput, Progress, ServerEvent } from "../shared/types.ts";
 import { api, ApiError } from "./api.ts";
 import { recall, remember } from "./device.ts";
+import { record } from "./relay.ts";
 
 type Job = { key: string; kind: "progress"; bookId: string; body: Progress } | { key: string; kind: "mark"; id: string; body: MarkInput } | { key: string; kind: "unmark"; id: string; bookId: string };
 let jobs = recall<Job[]>("outbox", []), online = true, busy = false, retry = 0; const revs = new Map<string, number>(), watchers = new Set<() => void>(), hearers = new Set<(e: ServerEvent) => void>();
 let shown = { online, waiting: jobs.length };
 const changed = () => { remember("outbox", jobs); shown = { online, waiting: jobs.filter((j) => j.kind !== "progress").length }; watchers.forEach((w) => w()); };
-const setOnline = (v: boolean) => { if (v !== online) { online = v; changed(); } };
+const setOnline = (v: boolean, error?: unknown) => { if (v !== online) { online = v; record("connection", error); changed(); } };
 
 function put(job: Job) { jobs = [...jobs.filter((j, i) => j.key !== job.key || (i === 0 && busy)), job]; changed(); void flush(); }
 async function flush() {
@@ -19,7 +20,7 @@ async function flush() {
       if (job.kind === "progress") await api.progress(job.bookId, job.body); else if (job.kind === "unmark") await api.removeMark(job.id);
       else { const { mark } = await api.putMark(job.id, { ...job.body, noteRev: Math.max(job.body.noteRev, revs.get(job.id) ?? 0) }); if (mark) revs.set(job.id, mark.noteRev); }
       setOnline(true);
-    } catch (e) { if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) { setOnline(false); retry = window.setTimeout(() => void flush(), 5000); return; } console.error("The server refused a change:", e.message); } // A refused change would block the rest for ever.
+    } catch (e) { if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) { setOnline(false, e); retry = window.setTimeout(() => void flush(), 5000); return; } console.error("The server refused a change:", e.message); record("change.send", e); } // A refused change would block the rest for ever.
     jobs = jobs.filter((j) => j !== job); changed();
   } } finally { busy = false; }
 }
@@ -39,6 +40,6 @@ let source: EventSource | null = null;
 export function listen() {
   if (source) return; let was = true; source = new EventSource("/api/events");
   source.onmessage = (e) => { const ev = JSON.parse(e.data) as ServerEvent; hearers.forEach((h) => h(ev)); };
-  source.onopen = () => { setOnline(true); void flush(); if (!was) hearers.forEach((h) => h({ type: "library" })); was = true; }; source.onerror = () => { was = false; setOnline(false); };
+  source.onopen = () => { setOnline(true); void flush(); if (!was) hearers.forEach((h) => h({ type: "library" })); was = true; }; source.onerror = () => { was = false; setOnline(false, new ApiError(0, "Live events stopped.")); };
   window.addEventListener("online", () => void flush()); document.addEventListener("visibilitychange", () => { if (!document.hidden) void flush(); }); void flush();
 }

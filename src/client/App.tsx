@@ -6,7 +6,7 @@ import { Library } from "./library/Library.tsx";
 import { Notebook } from "./library/Notebook.tsx";
 import type { PdfPage } from "./pdf/PdfPage.tsx";
 import { Reader, type ReaderHandle } from "./reader/Reader.tsx";
-import { publish, setPresenter, type Context } from "./relay.ts";
+import { publish, setPresenter, tracked, type Context } from "./relay.ts";
 import { frames } from "./surface.ts";
 import { useServerEvents } from "./sync.ts";
 import { Icon } from "./ui.tsx";
@@ -16,7 +16,7 @@ type View = "library" | "notebook";
 const loadPdfPage = () => import("./pdf/PdfPage.tsx").then((m) => m.PdfPage, () => { throw new Error("The PDF viewer could not be loaded. Check the connection, then reload the reader."); });
 export function App() {
   const [view, setView] = useState<View>("library"), [books, setBooks] = useState<BookSummary[] | null>(null), [error, setError] = useState(""), [open, setOpen] = useState<BookDetail | null>(null), [query, setQuery] = useState(""), [adding, setAdding] = useState(false), [prefs, setPrefs] = useState<Prefs>(() => recall("prefs", DEFAULT_PREFS)), [device, setDevice] = useState<DevicePrefs>(() => ({ ...DEVICE_DEFAULTS, ...recall("look", {}) }));
-  const [pdfPage, setPdfPage] = useState<typeof PdfPage | null>(null), wanted = useRef("");
+  const [pdfPage, setPdfPage] = useState<typeof PdfPage | null>(null), wanted = useRef({ id: "", stop: new AbortController() });
   const reader = useRef<ReaderHandle>(null), state = useRef({ view, open }); state.current = { view, open }; const root = useRef<HTMLDivElement>(null);
   const load = useCallback(() => { api.books().then((b) => { setBooks(b); setError(""); }, (e: Error) => setError(`${e.message} Your library shows again when it is back.`)); }, []);
   useEffect(() => { load(); api.prefs().then((p) => { setPrefs(p); remember("prefs", p); }, () => {}); const id = recall<string | null>("open", null); if (id) void openBook(id).catch(() => remember("open", null)); }, []);
@@ -25,9 +25,14 @@ export function App() {
   const settle = async (ok: () => boolean) => { for (let i = 0; i < 120 && !ok(); i++) await frames(1); };
   /** False when another book was asked for meanwhile. */
   const openBook = async (id: string) => {
-    wanted.current = id; if (state.current.open?.id === id && reader.current) return true;
-    const b = await api.book(id), Pdf = b.format === "pdf" ? await loadPdfPage() : null; if (wanted.current !== id) return false;
-    if (Pdf) setPdfPage(() => Pdf); setAdding(false); reader.current = null; setOpen(b); remember("open", id); await settle(() => state.current.open?.id === id && !!reader.current); return true;
+    if (wanted.current.id !== id) { wanted.current.stop.abort(); wanted.current = { id, stop: new AbortController() }; } const { signal } = wanted.current.stop; if (state.current.open?.id === id && reader.current) return true;
+    try {
+      await tracked("book.open", async () => {
+        const b = await api.book(id), Pdf = b.format === "pdf" ? await loadPdfPage() : null; signal.throwIfAborted();
+        if (Pdf) setPdfPage(() => Pdf); setAdding(false); reader.current = null; setOpen(b); remember("open", id); await settle(() => state.current.open?.id === id && !!reader.current);
+      }, signal);
+    } catch (e) { if (!signal.aborted) throw e; }
+    return !signal.aborted;
   };
   const close = useCallback(() => { setOpen(null); remember("open", null); load(); }, [load]);
   const openAt = async (id: string, at?: Position & { e?: number }) => { try { if (await openBook(id) && at) await (reader.current as ReaderHandle | null)?.jump(at); } catch (e) { setError((e as Error).message); } };
