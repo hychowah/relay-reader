@@ -24,13 +24,47 @@ Changing either rule moves saved highlights; it needs a new import of the librar
 | `src/server/app.ts` | The page's API, live events and safety headers |
 | `src/server/relay.ts` | What Relay's agent can read, and its instructions |
 | `src/client/surface.ts` | What the reader needs from a page of either kind, and the agent's light |
+| `src/client/gestures.ts` | Swipes, for both kinds of page |
 | `src/client/book/` | The book page: layout, turning, highlights |
 | `src/client/pdf/` | The PDF page; `columns.ts` finds the reading order |
 | `src/client/reader/` | The reader around a page: bars, panels, selection tools, the way back |
 | `src/client/library/` | Library and notebook |
 | `src/client/sync.ts` | Changes waiting for a connection, and live events |
 | `src/client/relay.ts` | The link to Relay: context, presenting, Ask |
+| `tests/fixtures.ts`, `tests/harness.ts` | Made-up books, and a real server with a browser, for the tests |
 | `tests/relay-parent/app-bridge.js` | A copy of Relay's `public/app-bridge.js`; copy it again when Relay's changes |
+
+## Where new code goes
+
+- **A book format:** its own file in `src/server/import/`, chosen in `index.ts`. Its markup goes through `clean.ts`.
+- **Something the reader needs from both kinds of page:** a method or event in `surface.ts`, then each kind's own
+  version. Other behaviour they share gets its own file in `src/client/`, as `gestures.ts` is.
+- **A panel or tool around the page:** its own file in `src/client/reader/`. State with its own rules gets its
+  own file too, instead of more state in `Reader.tsx`.
+- **A new screen:** its own folder in `src/client/`, opened by `App.tsx`.
+- **A call to the server:** a route in `app.ts` and a function in `src/client/api.ts`. What the agent may read goes
+  in `src/server/relay.ts`.
+- **A rule about text or positions:** `src/shared/`, once.
+
+## Boundaries
+
+The rules in `tools/structure.json` check these:
+
+- `src/shared/` imports only its own files (`shared-stays-neutral`).
+- The page never imports server code or Node (`client-stays-in-browser`); the server never imports page code or
+  React (`server-stays-headless`).
+- `book/` and `pdf/` never import each other, `reader/`, `library/` or `App.tsx` (`page-kinds-stay-apart`).
+
+The pre-commit hook runs the check. Fix a failure by removing the import; allowing it is the orchestrator's or the
+user's decision. A note about a file over 800 lines is a reason to look at it, not to split it.
+
+## Known debt
+
+| Where | Problem | Where it should go |
+| --- | --- | --- |
+| `src/client/reader/Reader.tsx` | "Whose page it is" (`place`, `away`, `moved`, `save`, `follow`) is mixed with highlights, keys and the screen itself | Its own file in `src/client/reader/` |
+| `Reader.tsx` (`toggleBookmark`), `book/flow.ts` (`#open`) | Both turn a section's markup into text, the rule highlights depend on | One function in `src/client/book/` |
+| `Reader.tsx` (`passage`), `library/Notebook.tsx` | Call the server themselves | `src/client/api.ts` |
 
 ## Rules worth knowing
 

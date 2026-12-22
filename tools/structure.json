@@ -1,0 +1,36 @@
+{
+  "map": "docs/architecture.md",
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.css", "tests/**/*.ts", "vite.config.ts"],
+  "exclude": [],
+  "maxLines": 800,
+  "rules": [
+    {
+      "name": "shared-stays-neutral",
+      "files": ["src/shared/**"],
+      "forbid": "(\\bfrom\\s*|\\bimport\\s*\\(?\\s*)[\"'](?!\\./(?!\\.\\.))",
+      "why": "src/shared runs in the page and on the server, and both must count text alike, so it imports only its own files.",
+      "fix": "Keep the rule in src/shared as plain data and functions; leave the Node, DOM or library part in src/server or src/client and pass values in."
+    },
+    {
+      "name": "client-stays-in-browser",
+      "files": ["src/client/**"],
+      "forbid": "[\"'](\\.\\./)+server/|[\"']node:|[\"']hono[\"'/]|[\"']@hono/|(\\bfrom\\s*|\\bimport\\s*\\(?\\s*)[\"'](assert|buffer|child_process|crypto|events|fs|http|https|net|os|path|stream|url|util|worker_threads|zlib)[\"'/]",
+      "why": "The page runs in the browser and reaches the server only over HTTP and live events.",
+      "fix": "Call the server through src/client/api.ts. Move a rule both sides need into src/shared."
+    },
+    {
+      "name": "server-stays-headless",
+      "files": ["src/server/**"],
+      "forbid": "[\"'](\\.\\./)+client/|[\"']react(-dom)?[\"'/]",
+      "why": "The server runs on Node without a build step and never uses page code.",
+      "fix": "Move a rule both sides need into src/shared."
+    },
+    {
+      "name": "page-kinds-stay-apart",
+      "files": ["src/client/book/**", "src/client/pdf/**"],
+      "forbid": "[\"'](\\./)?\\.\\./((book|pdf|reader|library)/|App(\\.tsx)?[\"'])",
+      "why": "The book page and the PDF page each provide the Surface in src/client/surface.ts; the reader drives them and they know neither it nor each other.",
+      "fix": "Put what the reader needs from both kinds in src/client/surface.ts, and other shared behaviour in its own file in src/client, as gestures.ts is. Tell the reader something through SurfaceEvents, and let it ask through Surface."
+    }
+  ]
+}

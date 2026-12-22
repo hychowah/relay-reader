@@ -40,3 +40,6 @@ npm run check          # types
 npm test               # import, saving, search, Relay's operations, PDF columns
 npm run test:browser   # the real page in Chromium (Playwright's, already installed)
 ```
+
+Once in each clone, `git config core.hooksPath tools/hooks` turns on the check of import boundaries before a
+commit (Python 3). `python3 tools/check_structure.py` runs it by hand.

@@ -10,3 +10,7 @@ The [README](README.md) says what it is and how to run and check it. Read
   each need the user's word.
 - Keep machine paths, addresses, personal details and books out of tracked files. Test books go in `tmp/`.
 - Documents stay short and current: a change fixes what it makes stale.
+- The pre-commit hook runs `python3 tools/check_structure.py --staged`. Fix a failure by removing the forbidden
+  import, never by allowing it. A size note is a reason to look at a file, not to split it.
+- The main session, named orchestrator, follows the orchestrate skill. Change sessions follow the deliver-change
+  skill and send it their committed branch for review and merge.
