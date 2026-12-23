@@ -23,6 +23,8 @@ export class Flow {
   get body() { return this.#body; }
   get atStart() { return this.#section === 0 && (this.#layout.scroll ? this.#pos() < 2 : this.#page === 0); }
   get atEnd() { return this.#section === this.#count - 1 && (this.#layout.scroll ? this.#pos() + this.#span() >= this.#extent() - 2 : this.#page >= this.#pages - 1); }
+  /** The chapter goes on after the page shown. In a scroll there is no page to turn. */
+  get pageFollows() { return !this.#layout.scroll && this.#page < this.#pages - 1; }
 
   // Text
   async #open(s: number) {
@@ -45,6 +47,12 @@ export class Flow {
     return [this.#nodes[lo], Math.max(0, Math.min(this.#nodes[lo].length, o - this.#starts[lo]))];
   }
   range(o: number, e: number): Range | null { const a = this.#point(o), b = this.#point(e, true); if (!a || !b) return null; const r = document.createRange(); r.setStart(...a); r.setEnd(...b); return r; }
+  text(o: number, e: number) { return this.#nodes.map((n) => n.data).join("").slice(o, e); }
+  /** The offset just past the character at a point in the window. */
+  endAt(x: number, y: number): number | null {
+    const at = document.caretRangeFromPoint(x, y), o = at && this.offset(at.startContainer, at.startOffset); if (o === null) return null; // The caret goes to the nearer side of the character.
+    const b = [...this.range(o, Math.min(this.#length, o + 1))?.getClientRects() ?? []]; return b.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) ? o + 1 : o;
+  }
   offset(node: Node, at: number): number | null {
     if (!this.#body.contains(node)) return null;
     if (node.nodeType === Node.TEXT_NODE) { const i = this.#nodes.indexOf(node as Text); return i < 0 ? null : this.#starts[i] + at; }

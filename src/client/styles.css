@@ -130,11 +130,12 @@ select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-rad
 .stage { flex: 1; min-width: 0; position: relative; display: flex; container-type: inline-size; }
 .turn { flex: none; width: 56px; border: 0; background: none; color: var(--soft); opacity: .55; } .turn:hover { opacity: 1; }
 .page { flex: 1; min-width: 0; display: flex; justify-content: center; padding: 20px max(0px, calc(var(--mg) - 56px)) 12px; }
-.selbar { position: absolute; z-index: 8; }
-.selbar, .seldock { display: flex; align-items: center; gap: 9px; padding: 6px 8px 6px 12px; background: var(--ink); color: var(--page); border-radius: 8px; font: 14px/1 var(--ui); white-space: nowrap; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
+/* `high`: the end being selected is in the lower half, so a touch screen docks the tools at the top. `beside`: that end is on the page. */
+.selbar { position: absolute; z-index: 9; bottom: 12px; left: 50%; translate: -50%; padding: 6px 8px 6px 12px; background: var(--ink); color: var(--page); border-radius: 8px; font: 14px/1 var(--ui); white-space: nowrap; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
 .act { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 8px; border: 0; border-radius: 5px; background: none; color: inherit; } .act:hover { background: color-mix(in srgb, var(--page) 18%, transparent); }
+.selbar.beside { inset: var(--top) auto auto var(--left); translate: none; } .tools { display: flex; align-items: center; gap: 9px; } .ends-at { display: flex; justify-content: center; align-items: center; gap: 18px; padding: 0 4px; } .ends-at .lnk { padding: 11px 0; color: inherit; }
 .div { width: 1px; height: 22px; background: color-mix(in srgb, var(--page) 35%, transparent); }
-.seldock, .thumb { display: none; }
+.thumb { display: none; }
 .toc li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 10px; margin: 0 -10px; border-radius: 6px; } .toc li:hover { background: var(--fill); }
 .toc .cur { background: var(--fill); font-weight: 600; } .toc small { display: block; font: 14px/1.45 var(--read); color: var(--soft); margin-top: 3px; }
 .toc mark { background: none; color: var(--ink); font-weight: 700; }
@@ -169,10 +170,9 @@ select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-rad
   .nbb { width: 220px; } .feed { padding: 20px 24px 40px; } .panel { width: 320px; }
   .turn { width: 40px; } .page { padding-inline: max(0px, calc(var(--mg) - 40px)); } .edge { padding-inline: 40px; }
   .rt span { display: none; }
-  /* Touch sizes: selection tools dock to the bottom, clear of the system's own copy menu */
-  .selbar { display: none; }
-  .seldock { display: flex; justify-content: center; padding: 10px 16px; border-radius: 14px 14px 0 0; }
-  .seldock .sw { width: 40px; height: 40px; } .seldock .act { height: 48px; padding: 0 14px; font-size: 15px; }
+  /* Touch sizes: the selection tools dock to an edge. */
+  .selbar, .selbar.beside { inset: auto 0 0; translate: none; padding: 8px 16px; border-radius: 14px 14px 0 0; } .selbar.high { inset: 0 0 auto; border-radius: 0 0 14px 14px; } .tools { justify-content: center; }
+  .tools .sw { width: 40px; height: 40px; } .tools .act { height: 48px; padding: 0 14px; font-size: 15px; }
 }
 
 /* ---------- Phone: controls move to the thumb ---------- */
@@ -202,8 +202,8 @@ select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-rad
   /* the word being looked up stays above the panel */
   .tapzone { display: block; position: absolute; inset: 0; z-index: 1; }
   .pick { position: relative; z-index: 2; }
-  .seldock { flex-wrap: wrap; justify-content: space-between; gap: 4px 0; padding: 10px 14px; border-radius: 14px 14px 0 0; }
-  .seldock .sw { width: 44px; height: 44px; margin-right: 10px; } .seldock .div { flex: 1 1 100%; height: 0; } .seldock .act { flex: 1; justify-content: center; height: 48px; font-size: 15px; }
+  .selbar, .selbar.beside { padding: 5px 8px; } .tools { gap: 8px; } .tools .div { display: none; } .tools .sw { position: relative; width: 32px; height: 32px; } .tools .sw::after { content: ""; position: absolute; inset: -7px -4px; }
+  .tools .act { flex: 1 1 auto; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; padding: 0; font-size: 11px; }
   .notice { justify-content: flex-start; padding: 8px 14px; line-height: 1.35; } .notice span { flex: 1; }
   .rmain { position: static; }
 }
@@ -246,7 +246,7 @@ select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-rad
 .bk.vertical { writing-mode: vertical-rl; letter-spacing: .04em; } .bk.vertical :is(h1, h2, h3, h4) { margin: 0 .6em 0 1em; } .bk.vertical img { max-height: 90%; max-width: calc(var(--pw) * .9); }
 :is(.bk, .flow):lang(zh) { hyphens: none; line-break: strict; } .bk:lang(zh) p { text-indent: 2em; }
 @media (max-width: 640px) { .bk { text-align: start; } .bk:lang(zh) { text-align: justify; } }
-::highlight(hl-yellow) { background-color: var(--y); } ::highlight(hl-blue) { background-color: var(--b); } ::highlight(hl-pink) { background-color: var(--p); } ::highlight(hl-orange) { background-color: var(--o); } ::highlight(hl-note) { text-decoration: underline dotted var(--ink); text-underline-offset: .2em; } .reader ::selection { background: var(--sel); }
+::highlight(hl-yellow) { background-color: var(--y); } ::highlight(hl-blue) { background-color: var(--b); } ::highlight(hl-pink) { background-color: var(--p); } ::highlight(hl-orange) { background-color: var(--o); } ::highlight(hl-note) { text-decoration: underline dotted var(--ink); text-underline-offset: .2em; } .reader ::selection { background: var(--sel); } ::highlight(carried) { background-color: var(--sel); } .bk.carrying { user-select: none; -webkit-user-select: none; }
 
 /* A passage the agent shows. */
 .lamp { position: absolute; z-index: 1; pointer-events: none; mix-blend-mode: multiply; } .lane { position: absolute; top: 0; height: 100%; } .lamp i { position: absolute; border-radius: 3px; background: #ffd98a; box-shadow: 0 0 14px 2px #ffd98a88; } :is([data-theme="dusk"], [data-theme="black"]) .lamp { mix-blend-mode: screen; } :is([data-theme="dusk"], [data-theme="black"]) .lamp i { background: #6b4d12; box-shadow: 0 0 16px 3px #6b4d1288; }
@@ -265,7 +265,6 @@ select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-rad
   .thumb.shown, .reader.bars .thumb { display: flex; padding-bottom: max(4px, env(safe-area-inset-bottom)); } .top { display: flex; height: auto; padding: 10px 16px; } .top .tabs, .top .add { display: none; } .top .field { max-width: none; height: 44px; margin: 0; }
   .chip { height: 44px; } .edge .strip { display: none; } .reader.bars .edge .strip { display: block; } /* The bars lie over the page, so opening them never moves the text. */ .reader { --edge: 28px; --thumb: calc(61px + env(safe-area-inset-bottom)); } .reader .edge { height: var(--edge); } .reader.bars { padding-bottom: var(--edge); } .reader.bars .thumb, .reader.bars .edge { position: absolute; z-index: 6; left: 0; right: 0; } .reader.bars .thumb { bottom: 0; height: var(--thumb); } .reader.bars .edge { bottom: var(--thumb); height: auto; padding-top: 6px; border-top: 1px solid var(--line); background: var(--paper); }
   .cols, .nb { min-height: 0; } .panel, .panel.left, .panel.right { --from: 0; animation-name: sheet; } @keyframes sheet { from { transform: translateY(30%); opacity: 0; } } .away { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); } .away > div { width: 100%; } .away .btn { flex: 1; min-height: 44px; padding: 0 8px; } .page { padding-inline: clamp(16px, calc(var(--mg) / 3), 40px); }
-  .seldock { position: absolute; z-index: 9; inset: auto 0 0; } .exp .btn { flex: 1; }
+  .exp .btn { flex: 1; }
 }
-@media (min-width: 641px) and (max-width: 960px) { .seldock { position: absolute; z-index: 9; inset: auto 0 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

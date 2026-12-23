@@ -9,8 +9,9 @@ import { ask, canAsk, inRelay, record, tracked } from "../relay.ts";
 import { converter } from "../script.ts";
 import type { Place, Selected, Surface } from "../surface.ts";
 import { outbox, useConnection, useServerEvents } from "../sync.ts";
-import { ago, copyText, Icon, IconButton, Swatches } from "../ui.tsx";
+import { ago, copyText, Icon, IconButton } from "../ui.tsx";
 import { Contents, Look, Notes } from "./panels.tsx";
+import { SelectionTools } from "./SelectionTools.tsx";
 import { Strip } from "./Strip.tsx";
 
 /** What the agent can do with an open book. */
@@ -69,7 +70,8 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
   const put = (m: Mark) => { const note = now.current.marks.find((x) => x.id === m.id)?.note ?? ""; setMarks((all) => all.some((x) => x.id === m.id) ? all.map((x) => x.id === m.id ? m : x) : [...all, m]); outbox.mark(m); record(m.kind === "bookmark" ? "bookmark.save" : m.note !== note ? "note.save" : "highlight.save"); };
   const drop = (m: Mark) => { setMarks((all) => all.filter((x) => x.id !== m.id)); outbox.unmark(m); record(m.kind === "bookmark" ? "bookmark.remove" : "highlight.remove"); };
   const make = (over: Partial<Mark> & Span): Mark => ({ id: newId(), bookId: book.id, kind: "highlight", color: "yellow", quote: "", note: "", noteRev: 0, area: null, createdAt: Date.now(), updatedAt: Date.now(), ...over });
-  const highlight = (color: Color, note = false) => { const s = now.current.selected; if (!s) return; const m = make({ ...s.span, color, quote: s.quote.slice(0, 20000), area: s.area }); put(m); page.current!.clearSelection(); setSelected(null); if (note) { setPanel("notes"); setEditing(m.id); } };
+  const select = (s: Selected | null) => { now.current.selected = s; setSelected(s); onChanged(); }, unselect = () => { page.current!.clearSelection(); select(null); };
+  const highlight = (color: Color, note = false) => { const s = now.current.selected; if (!s) return; const m = make({ ...s.span, color, quote: s.quote.slice(0, 20000), area: s.area }); put(m); unselect(); if (note) { setPanel("notes"); setEditing(m.id); } };
   const bookmark = marks.find((m) => m.kind === "bookmark" && m.s === place.from.s && m.o >= place.from.o && m.o <= Math.max(place.from.o, place.to.o - (pdf ? 0 : 1)));
   const toggleBookmark = async () => { if (bookmark) return drop(bookmark); const quote = pdf ? "" : (await api.section(book.id, place.from.s).catch(() => "")); const text = quote ? new DOMParser().parseFromString(`<div xmlns="http://www.w3.org/1999/xhtml">${quote}</div>`, "application/xhtml+xml").documentElement.textContent!.slice(place.from.o, place.from.o + 90).replace(/\s+/g, " ").trim() : ""; put(make({ ...place.from, e: place.from.o, kind: "bookmark", quote: text })); };
   const askAbout = () => { if (canAsk()) ask(); else say("Your selection is shared with Relay. Ask about it in the chat."); };
@@ -78,7 +80,7 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
     jump: (p) => jump(p, p.e !== undefined && p.e > p.o ? { ...p, e: p.e } : undefined),
     show: (spans, explanation, signal) => tracked("passage.show", async () => {
       await started.current.promise; signal.throwIfAborted();
-      setPanel((p) => matchMedia("(max-width: 640px)").matches ? null : p); setSelected(null); setMoved(null); const home = now.current.away?.home ?? now.current.place.from;
+      setPanel((p) => matchMedia("(max-width: 640px)").matches ? null : p); unselect(); setMoved(null); const home = now.current.away?.home ?? now.current.place.from;
       if (!spans.length) return; const span = spans[0]; setAway({ by: "agent", home, explanation, span }); await page.current!.show(span, signal);
     }, signal),
     context() { const { place: p, selected: s, away: a } = now.current; return { bookId: book.id, title: book.title, author: book.author, format: book.format, page: pager.pageOf(p.from), pages: pager.pages, chapter: chapterAt(book.toc, p.from)?.title ?? "", onScreen: targetId({ ...p.from, e: Math.max(p.from.o + 1, p.to.s === p.from.s ? p.to.o : p.from.o + 1) }), ...(a ? { readingPage: pager.pageOf(a.home) } : {}), ...(s && !s.area ? { selectionTarget: targetId(s.span) } : {}) }; },
@@ -89,7 +91,7 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); setTab("find"); setPanel("contents"); return; } if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.("input,textarea,select,[role=dialog]")) return; const back = chinese && (device.vertical[book.id] ?? book.vertical);
       if (e.key === "ArrowRight") back ? page.current!.prev() : page.current!.next(); else if (e.key === "ArrowLeft") back ? page.current!.next() : page.current!.prev(); else if (e.key === "PageDown" || (e.key === " " && !e.shiftKey && !(e.target as Element).closest?.("button"))) page.current!.next(); else if (e.key === "PageUp" || (e.key === " " && !(e.target as Element).closest?.("button"))) page.current!.prev();
-      else if (e.key === "Escape") { if (panel) setPanel(null); else if (now.current.selected) { page.current!.clearSelection(); setSelected(null); } else if (now.current.away) void goBack(); else return; } else return; e.preventDefault();
+      else if (e.key === "Escape") { if (panel) setPanel(null); else if (now.current.selected) unselect(); else if (now.current.away) void goBack(); else return; } else return; e.preventDefault();
     };
     window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
   });
@@ -97,10 +99,9 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
   const toggle = (p: PanelName) => { setPanel(panel === p ? null : p); setEditing(null); }, chapter = chapterAt(book.toc, place.from), size = SIZES[device.size] ?? 19, spacing = SPACINGS[device.spacing] ?? 1.6, margin = MARGINS[device.margin] ?? 72;
   const vertical = chinese && (device.vertical[book.id] ?? book.vertical), family = chinese ? CHINESE[prefs.chineseFont] : FONTS[prefs.font];
   const left = book.toc.filter((t) => t.s > place.from.s || (t.s === place.from.s && t.o > place.from.o))[0], minutes = pdf ? 0 : Math.max(1, Math.round(((left ? pager.fractionOf(left) : 1) - pager.fractionOf(place.from)) * pager.pages * 1.1));
-  const events = { onPlace, onSelect: (s: Selected | null) => { now.current.selected = s; setSelected(s); onChanged(); }, onMark: (id: string) => { setPanel("notes"); setEditing(id); }, onLink: (p: Position) => void jump(p), onTap: () => setBars((b) => !b) };
+  const events = { onPlace, onSelect: select, onMark: (id: string) => { setPanel("notes"); setEditing(id); }, onLink: (p: Position) => void jump(p), onTap: () => setBars((b) => !b) };
   useEffect(onChanged, [place, panel]);
-  const tools = selected && <><Swatches onPick={(c) => highlight(c)} /><span className="div" /><button type="button" className="act" onPointerDown={(e) => e.preventDefault()} onClick={() => highlight("yellow", true)}><Icon name="note" />Note</button>{inRelay && !selected.area && <button type="button" className="act" onPointerDown={(e) => e.preventDefault()} onClick={askAbout}><Icon name="ask" />Ask</button>}<button type="button" className="act" onPointerDown={(e) => e.preventDefault()} onClick={async () => { if (selected.area) say(await page.current!.copyImage!(selected.area) === "copied" ? "Image copied" : "Image opened in a new tab"); else say(await copyText(selected.quote) ? "Copied" : "Copying is not allowed here"); setSelected(null); }}><Icon name="copy" />{selected.area ? "Copy image" : "Copy"}</button></>;
-  const barAt = (): React.CSSProperties => { const r = selected!.rect, h = root.current!.getBoundingClientRect(), below = r.bottom + 60 < h.bottom; return { top: (below ? r.bottom + 10 : r.top - 60) - h.top, left: Math.max(12, Math.min(h.width - 470, r.right - h.left - 220)) }; };
+  const copy = async () => { const s = now.current.selected!; if (s.area) say(await page.current!.copyImage!(s.area) === "copied" ? "Image copied" : "Image opened in a new tab"); else say(await copyText(s.quote) ? "Copied" : "Copying is not allowed here"); unselect(); };
 
   return <section className={`reader${bars ? " bars" : ""}`} ref={root} aria-label={book.title}>
     <header className="rbar"><IconButton name="back" label="Back to the library" onClick={onClose}>Library</IconButton><IconButton name="list" label="Contents, bookmarks and search" on={panel === "contents"} onClick={() => toggle("contents")} /><p className="rt"><b>{book.title}</b><span>{chapter?.title}</span></p>{pdf && <IconButton name="box" label="Select a figure" on={boxing} onClick={() => setBoxing(!boxing)} />}<button type="button" className={`ib bmk${bookmark ? " on" : ""}`} aria-label={bookmark ? "Remove bookmark" : "Add bookmark"} title={bookmark ? "Remove bookmark" : "Add bookmark"} aria-pressed={!!bookmark} onClick={toggleBookmark}><Icon name="mark" /></button><IconButton name="note" label="Highlights and notes" on={panel === "notes"} onClick={() => toggle("notes")} /><IconButton name="aa" label={pdf ? "Page view" : "Text and theme"} on={panel === "look"} onClick={() => toggle("look")} /></header>
@@ -123,8 +124,7 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
     </div>
     {away && <div className={`away ${away.by}`} role="status"><p>{away.by === "agent" ? <><b>Shown by Relay</b> <span>Page {pager.pageOf(place.from)}{chapter ? `, ${chapter.title}` : ""}</span></> : <span>Page {pager.pageOf(place.from)}. You were on page {pager.pageOf(away.home)}.</span>}</p><div>{away.by === "agent" && away.explanation && away.span && <button type="button" className="btn" onClick={async () => { const quote = await passage(book, away.span!); put(make({ ...away.span!, color: "blue", quote, note: away.explanation })); setAway({ ...away, explanation: "" }); say("Saved to your notes"); }}><Icon name="note" />Save as note</button>}{away.by === "agent" && <button type="button" className="btn" onClick={stay}>Read from here</button>}<button type="button" className="btn solid" onClick={() => void goBack()}><Icon name="back" />Back to p. {pager.pageOf(away.home)}</button></div></div>}
     <footer className="edge"><Strip book={book} pager={pager} at={place.from} marks={marks} onJump={(p) => void jump(p)} /><p className="where"><span>{place.label ? <><Columns side={place.label} />{place.label}</> : pdf ? chapter?.title ?? "" : `${minutes} min left in ${left ? "chapter" : "book"}`}</span><span>Page {pager.pageOf(place.from)} of {pager.pages}</span></p></footer>
-    {selected && <div className="selbar" role="toolbar" aria-label={selected.area ? "Selected figure" : "Selected text"} style={barAt()}>{tools}</div>}
-    {selected && <div className="seldock" role="toolbar" aria-label={selected.area ? "Selected figure" : "Selected text"}>{tools}</div>}
+    {selected && <SelectionTools selected={selected} within={root.current!} onHighlight={highlight} onNote={() => highlight("yellow", true)} onAsk={inRelay && !selected.area ? askAbout : undefined} onCopy={() => void copy()} onCancel={unselect} leftwards={vertical} />}
     <nav className="thumb" aria-label="Reader"><button type="button" onClick={onClose}><Icon name="books" />Library</button><button type="button" onClick={() => toggle("contents")}><Icon name="list" />Contents</button><button type="button" onClick={toggleBookmark} aria-pressed={!!bookmark} className={bookmark ? "bmk on" : "bmk"}><Icon name="mark" />Bookmark</button><button type="button" onClick={() => toggle("notes")}><Icon name="note" />Notes</button>{pdf && <button type="button" onClick={() => { setBoxing(true); setBars(false); }}><Icon name="box" />Figure</button>}<button type="button" onClick={() => toggle("look")}><Icon name="aa" />{pdf ? "View" : "Text"}</button></nav>
     {toast && <p className="toast" role="status">{toast}</p>}
   </section>;

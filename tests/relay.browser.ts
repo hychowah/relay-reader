@@ -39,6 +39,12 @@ test("the agent sees the page and the selection, and the user's own move is told
   await p.waitForFunction("window.context.state.selectionTarget"); const c = await p.evaluate("window.context") as any; assert.equal(c.selection, "The deep part of the pond"); assert.match(c.state.selectionTarget, /^1:\d+-\d+$/); await f.locator(".selbar >> text=Ask").click(); await p.waitForFunction("window.got.some((m) => m.type === 'relay.ask')"); const asked = await p.evaluate("window.got.find((m) => m.type === 'relay.ask').context") as any; assert.equal(asked.selection, "The deep part of the pond"); assert.equal(asked.state.selectionTarget, c.state.selectionTarget);
 });
 
+test("a question about a selection carried over pages sends all of it", async () => {
+  a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "me", deviceName: "me" }); const [p, f] = await enter(PHONE); await f.locator(".book:not(:has(.fmt)) .open").first().click(); await f.locator(".bk i").evaluate((el) => { getSelection()!.selectAllChildren(el); });
+  await f.locator(".selbar >> text=Next page").click(); await p.waitForTimeout(400); await p.touchscreen.tap(195, 300); await f.locator(".selbar >> text=Ask").click(); await p.waitForFunction("window.got.some((m) => m.type === 'relay.ask')");
+  const { selection, state } = await p.evaluate("window.got.find((m) => m.type === 'relay.ask').context") as any, [, s, o, e] = /^(\d+):(\d+)-(\d+)$/.exec(state.selectionTarget)!.map(Number); assert.match(selection, /^still at dawn\.\nA heron/); assert.equal(selection, a.store.quote(id, s, o, e).trim());
+});
+
 test("the agent walks through a PDF, and wrong requests fail with a reason", async () => {
   const [p, f] = await enter(); const at = a.store.search(paper, "Right 2.30").hits[0]; const r = await present(p, { viewId: "reader", state: { bookId: paper }, targetIds: [targetId(at)] }); assert.equal(r.status, "applied", r.error); assert.equal(r.context.state.page, 2);
   const lamp = (await f.locator(".lamp").boundingBox())!, words = (await f.locator(".textLayer span:has-text('Right 2.30')").boundingBox())!; assert.ok(Math.abs(lamp.y - words.y) < 8 && Math.abs(lamp.x - words.x) < 8);

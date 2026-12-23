@@ -9,6 +9,12 @@ let a: Awaited<ReturnType<typeof start>>, id = ""; before(async () => { a = awai
 const openBook = async (p: Page) => { await p.click(".book .open"); await p.waitForSelector(".bk p"); await p.waitForTimeout(250); };
 /** Selects words in the page. Callers wait for the toolbar when needed. */
 const select = async (p: Page, words: string) => { await p.evaluate((w) => { const t = document.createTreeWalker(document.querySelector(".bk")!, NodeFilter.SHOW_TEXT); while (t.nextNode()) { const i = (t.currentNode as Text).data.indexOf(w); if (i >= 0) { const r = document.createRange(); r.setStart(t.currentNode, i); r.setEnd(t.currentNode, i + w.length); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); return; } } throw new Error("not on this page: " + w); }, words); };
+/** Selects from the start of one line of the page shown to the end of another; `back` moves the start last. Gives the line that moved last. */
+const selectLines = (p: Page, from: number, to: number, back = false) => p.evaluate(([from, to, back]) => {
+  const f = document.querySelector(".flow")!.getBoundingClientRect(), t = document.createTreeWalker(document.querySelector(".bk")!, NodeFilter.SHOW_TEXT), lines: { top: number; bottom: number; first: [Node, number]; last: [Node, number] }[] = [];
+  while (t.nextNode()) for (let i = 0, n = t.currentNode as Text; i < n.length; i++) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); if (b.width < 2 || b.left < f.left - 1 || b.right > f.right + 1) continue; const l = lines.at(-1); if (l && Math.abs(l.top - b.top) < 4) l.last = [n, i + 1]; else lines.push({ top: b.top, bottom: b.bottom, first: [n, i], last: [n, i + 1] }); }
+  const a = lines.at(from as number)!, b = lines.at(to as number)!; if (back) getSelection()!.setBaseAndExtent(...b.last, ...a.first); else getSelection()!.setBaseAndExtent(...a.first, ...b.last); const moved = back ? a : b; return { top: moved.top, bottom: moved.bottom };
+}, [from, to, back] as const);
 const lit = (p: Page, name: string) => p.evaluate((n) => { const h = CSS.highlights.get(n); return h ? [...h].map((r) => { const b = (r as Range).getBoundingClientRect(), f = document.querySelector(".flow")!.getBoundingClientRect(); return { text: r.toString(), seen: b.left >= f.left - 1 && b.right <= f.right + 1 && b.top >= f.top - 1 && b.bottom <= f.bottom + 1 }; }) : []; }, name);
 
 test("touch selection keeps the reader tools and cancels only the selection menu", async () => {
@@ -21,7 +27,31 @@ test("touch selection keeps the reader tools and cancels only the selection menu
   assert.equal(await menuAllowed(""), false); // Some phones omit the pointer type.
   assert.equal(await menuAllowed("mouse"), true);
   assert.equal(await p.evaluate(() => getSelection()?.toString()), "still");
-  await p.waitForSelector(".seldock button:has-text('Copy')");
+  await p.waitForSelector(".selbar button:has-text('Copy')");
+});
+
+test("on a phone the selection tools are one row, and keep clear of the end that moved last", async () => {
+  const p = await a.open({ ...PHONE, viewport: { width: 360, height: 640 } }); await openBook(p);
+  for (const [from, to, back] of [[-3, -1, false], [0, 1, false], [0, -1, true], [0, -1, false]] as const) {
+    const line = await selectLines(p, from, to, back); await p.waitForTimeout(320); const bar = (await p.locator(".selbar").boundingBox())!;
+    assert.ok(bar.height <= 64 && bar.width <= 360, `one row: ${bar.width}x${bar.height}`); assert.ok(bar.y >= line.bottom || bar.y + bar.height <= line.top, `lines ${from} to ${to}${back ? ", backwards" : ""}: tools at ${bar.y}, line at ${line.top}`);
+  }
+});
+
+test("a selection carried over pages ends where the user taps, and is saved as one highlight", async () => {
+  const p = await a.open(PHONE); await openBook(p); await selectLines(p, -1, -1); const next = p.locator(".selbar button:has-text('Next page')"), before = a.store.marks(id).length, turned: number[] = [];
+  for (let i = 0; i < 2; i++) { await next.click(); await p.waitForTimeout(400); turned.push(a.store.book(id).progress!.o); assert.ok((await p.locator(".selbar").boundingBox())!.height <= 48, "the new page is not covered"); }
+  const target = await p.evaluate(() => { const f = document.querySelector(".flow")!.getBoundingClientRect(), t = document.createTreeWalker(document.querySelector(".bk")!, NodeFilter.SHOW_TEXT); while (t.nextNode()) { const n = t.currentNode as Text, i = n.data.indexOf("chapter runs"); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 3); const b = r.getBoundingClientRect(); if (b.left >= f.left && b.right <= f.right) return { x: b.left + b.width / 2, y: b.top + b.height / 2, text: n.data.slice(0, i + 7) }; } throw new Error("not on this page"); });
+  await p.touchscreen.tap(target.x, target.y); await p.waitForTimeout(100); await p.click(".selbar [aria-label='Highlight orange']"); await p.waitForTimeout(400);
+  const marks = a.store.marks(id), m = marks.find((x) => x.color === "orange")!; assert.equal(marks.length, before + 1); assert.ok(m.o < turned[0] && turned[0] < turned[1] && turned[1] < m.e, `it covers the whole page between: ${[m.o, ...turned, m.e]}`);
+  assert.ok(m.quote.endsWith(target.text), `the whole word is taken: ${m.quote.slice(-40)}`); assert.equal(m.quote, a.store.quote(id, m.s, m.o, m.e).trim()); a.store.removeMark(m.id);
+  await selectLines(p, 0, 0); await next.click(); await p.click(".selbar >> text=Cancel"); await p.waitForTimeout(300); assert.equal(await p.locator(".selbar").count(), 0); assert.equal(await p.evaluate(() => CSS.highlights.has("carried")), false);
+});
+
+test("a selection goes no further than its chapter", async () => {
+  a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(); await openBook(p); await p.click("[aria-label=Dismiss]"); await p.waitForTimeout(200); await selectLines(p, 0, 0); const next = p.locator(".selbar >> text=Next page");
+  await next.click(); for (let i = 0; i < 20 && await next.count(); i++) { await next.click(); await p.waitForTimeout(250); }
+  assert.equal(await p.locator(".selbar").count(), 1, "on the chapter's last page only the way on is missing"); await p.keyboard.press("ArrowRight"); await p.waitForSelector("text=By noon"); await p.waitForTimeout(100); assert.equal(await p.locator(".selbar").count(), 0, "another chapter ends it");
 });
 
 test("a highlight stays on its words, and the page on its place, through every size and layout", async () => {
@@ -45,7 +75,7 @@ test("a link inside the book offers the way back, and the reading page is kept u
 test("without a connection the book stays readable and the note is sent later", async () => {
   const p = await a.open(PHONE); await p.waitForSelector(".book"); await openBook(p); await p.waitForTimeout(1800); await p.context().setOffline(true);
   await p.touchscreen.tap(370, 300); await p.waitForTimeout(250); await p.touchscreen.tap(20, 300); await p.waitForTimeout(250);
-  await select(p, "A heron stood"); await p.click(".seldock button:has-text('Note')"); await p.fill("textarea", "Seen from the phone"); await p.waitForSelector("text=Kept on this device"); await p.click("text=Done"); await p.waitForSelector(".notice:has-text('No connection')");
+  await select(p, "A heron stood"); await p.click(".selbar button:has-text('Note')"); await p.fill("textarea", "Seen from the phone"); await p.waitForSelector("text=Kept on this device"); await p.click("text=Done"); await p.waitForSelector(".notice:has-text('No connection')");
   assert.equal(a.store.marks(id).filter((m) => m.note).length, 0); await p.context().setOffline(false); for (let i = 0; i < 60 && !a.store.marks(id).some((m) => m.note === "Seen from the phone"); i++) await p.waitForTimeout(150);
   assert.ok(a.store.marks(id).some((m) => m.note === "Seen from the phone")); a.problems.length = 0; // Failed requests are expected here.
 });

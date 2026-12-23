@@ -7,7 +7,8 @@ read on any device; the page, bookmarks, highlights and notes stay in step.
   or scrolling. Chinese books can run downwards and change between 繁體 and 简体.
 - **PDFs:** whole page, full width, or one column at a time in reading order. A figure can be boxed,
   marked and copied.
-- **Notes:** highlights in four colours with notes, and a notebook across all books that exports to Markdown.
+- **Notes:** highlights in four colours with notes, over several pages of a chapter if you like, and a notebook across all
+  books that exports to Markdown.
 - **Relay's agent:** ask about what you read. It searches the open book, then the library, then the
   web; it turns to a passage, lights it up and explains it. Your own page is kept, and an explanation
   can be saved as a note.

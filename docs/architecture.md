@@ -25,7 +25,8 @@ Changing either rule moves saved highlights; it needs a new import of the librar
 | `src/server/relay.ts` | What Relay's agent can read, and its instructions |
 | `src/client/surface.ts` | What the reader needs from a page of either kind, and the agent's light |
 | `src/client/gestures.ts` | Swipes, for both kinds of page |
-| `src/client/book/` | The book page: layout, turning, highlights |
+| `src/client/selecting.ts` | What the user selects with the browser's own selection, and which end moved, for both kinds of page |
+| `src/client/book/` | The book page: layout, turning, highlights, and a selection carried over pages |
 | `src/client/pdf/` | The PDF page; `columns.ts` finds the reading order |
 | `src/client/reader/` | The reader around a page: bars, panels, selection tools, the way back |
 | `src/client/library/` | Library and notebook |
@@ -74,6 +75,8 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   until "Read from here". A link, search hit or chapter counts once the user reads on from it.
 - **Two devices.** The latest page read wins. A device in use is offered the newer page, never moved.
   A note changed on two devices keeps both texts.
+- **A selection carried over a page** is text offsets held by `book/selection.ts`; the browser holds every other one, and its
+  handles need both ends on the screen. The reader gets the same `Selected` from both.
 - **No connection.** An open book is fetched in full, so it stays readable; changes wait in the browser's
   storage. Opening a book without a connection is not supported.
 - **The first load is small,** for a phone on a slow link: the server compresses what it sends, and `App.tsx` fetches
@@ -88,4 +91,4 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
 ## Not built
 
 Look up (English definitions; Chinese with Mandarin and Cantonese), search that finds 繁體 from 简体, opening
-books offline, bundled Chinese fonts, scanned PDFs without text.
+books offline, highlights across two chapters or two PDF pages, bundled Chinese fonts, scanned PDFs without text.
