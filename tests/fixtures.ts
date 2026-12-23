@@ -17,7 +17,7 @@ export function epub({ title = "The Pond", language = "en", chapters, extra = {}
     "O/n.ncx": `<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>${list.map((c, i) => `<navPoint><navLabel><text>${c.title}</text></navLabel><content src="t/c${i}.xhtml#top"/></navPoint>`).join("")}</navMap></ncx>`,
     "O/s.css": "p { text-indent: 1em; position: fixed; color: red } body { font-size: 4px } h2 { text-align: center; background: url(http://x.test/a.png) }",
     ...Object.fromEntries(list.map((c, i) => [`O/t/c${i}.xhtml`, chapter(c.title, c.paragraphs)])), ...extra,
-  }).map(([k, v]) => [k, strToU8(v)])));
+  }).map(([k, v]) => [k, strToU8(v)])), { mtime: new Date(2000, 0, 1) }); // A zip holds the time, and the same book must give the same bytes.
 }
 /** A PDF of plain text lines, one list per page. */
 export function pdf(pages: { x: number; y: number; text: string; size?: number }[][]): Uint8Array {
