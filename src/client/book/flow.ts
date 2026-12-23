@@ -10,12 +10,12 @@ const NAMES = ["yellow", "blue", "pink", "orange"] as const;
 export class Flow {
   readonly #host: HTMLElement; readonly #body: HTMLElement; readonly #load: (s: number) => Promise<string>; readonly #count: number; readonly #events: FlowEvents;
   #nodes: Text[] = []; #starts: number[] = []; #length = 0; #section = -1; #anchor = 0; #pages = 1; #page = 0; #columns = 1; #marks: MarkLike[] = []; #lamp: { span: Span; element: HTMLElement } | null = null;
-  #layout: Layout = { scroll: false, vertical: false, gap: 72 }; #turning: Animation | null = null; #observer: ResizeObserver; #ticket = 0; #scrollTimer = 0; #quiet = false; #kept: { height: number; window: string } | null = null; #gap = 72; #convert: ((s: string) => string) | null = null;
+  #layout: Layout = { scroll: false, vertical: false, gap: 72 }; #turning: Animation | null = null; #observer: ResizeObserver; #ticket = 0; #scrollTimer = 0; #quiet = false; #kept: { height: number; window: string } | null = null; #gap = 72; #laid = ""; #convert: ((s: string) => string) | null = null;
 
   constructor(host: HTMLElement, count: number, load: (s: number) => Promise<string>, events: FlowEvents) {
     this.#host = host; this.#count = count; this.#load = load; this.#events = events;
     this.#body = document.createElement("div"); this.#body.className = "bk"; host.replaceChildren(this.#body);
-    let size = ""; this.#observer = new ResizeObserver(() => { this.#fit(); const now = `${host.clientWidth}x${host.clientHeight}+${this.#gap}`; if (now !== size) { size = now; this.relayout(); } }); this.#observer.observe(host, { box: "border-box" });
+    this.#observer = new ResizeObserver(() => this.#keepUp()); this.#observer.observe(host, { box: "border-box" });
     host.addEventListener("scroll", this.#onScroll, { passive: true });
   }
   destroy() { this.#observer.disconnect(); this.#host.removeEventListener("scroll", this.#onScroll); clearTimeout(this.#scrollTimer); this.#ticket++; for (const n of NAMES) CSS.highlights?.delete(`hl-${n}`); CSS.highlights?.delete("hl-note"); this.#body.remove(); }
@@ -66,17 +66,21 @@ export class Flow {
   #span() { return this.#along() ? this.#host.clientHeight : this.#host.clientWidth; }
   #extent() { return this.#along() ? this.#host.scrollHeight : this.#host.scrollWidth; }
   #step() { return this.#span() + this.#gap; }
+  #size() { return `${this.#host.clientWidth}x${this.#host.clientHeight}+${this.#gap}`; }
+  /** Lays the text out again if the room for it has changed. */
+  #keepUp() { this.#fit(); if (this.#size() !== this.#laid) this.relayout(); }
   setLayout(l: Layout) { this.#layout = l; this.#fit(); this.relayout(); }
   /** Once a page is turned, the chapter's pages do not grow when a bar over or under them goes: other words would come
    *  on the page, and the ones that moved back a page would never be read. The room left over is border, so it still takes
    *  taps; where pages follow downwards, the next one starts below it. A new chapter takes all the room, and so does a
    *  window of another size while it lasts. */
   #fit() {
-    const h = this.#host, k = this.#kept, spare = k && !this.#layout.scroll && k.window === `${innerWidth}x${innerHeight}` ? Math.ceil(h.getBoundingClientRect().height - k.height) : 0;
+    const h = this.#host, k = this.#kept, spare = k && !this.#layout.scroll && k.window === `${innerWidth}x${innerHeight}` ? h.offsetHeight - k.height : 0;
     h.style.borderBottom = spare > 0 ? `${spare}px solid transparent` : ""; this.#gap = this.#layout.gap + (this.#layout.vertical ? Math.max(0, spare) : 0);
   }
+  /** Lays the text out for the size there is, and notes it in `#laid`: a bar that comes or goes is a change from that. */
   relayout() {
-    const h = this.#host, b = this.#body, { scroll, vertical } = this.#layout, gap = this.#gap, W = h.clientWidth, H = h.clientHeight; if (!W || !H) return;
+    const h = this.#host, b = this.#body, { scroll, vertical } = this.#layout, gap = this.#gap, W = h.clientWidth, H = h.clientHeight; if (!W || !H) return; this.#laid = this.#size();
     h.classList.toggle("scrolling", scroll); b.classList.toggle("vertical", vertical);
     this.#columns = !scroll && !vertical && W >= 820 ? 2 : 1;
     const width = this.#columns === 2 ? (W - gap) / 2 : vertical ? H : W;
@@ -102,8 +106,7 @@ export class Flow {
   }
   /** Offset 0 is the first page and any from the chapter's length on the last, also where those hold only a picture. */
   #pageAt(o: number) { return o <= 0 ? 0 : o >= this.#length ? this.#pages - 1 : Math.max(0, Math.min(this.#pages - 1, Math.floor((this.#whereIs(o) + 2) / this.#step()))); }
-  /** Ends the slide of a turn first: while the text is off its place, the browser may not scroll as far as the last page. */
-  #moveTo(x: number) { this.#turning?.cancel(); this.#quiet = true; if (this.#along()) this.#host.scrollTop = x; else this.#host.scrollLeft = this.#layout.scroll && this.#layout.vertical ? -x : x; requestAnimationFrame(() => requestAnimationFrame(() => { this.#quiet = false; })); }
+  #moveTo(x: number) { this.#quiet = true; if (this.#along()) this.#host.scrollTop = x; else this.#host.scrollLeft = this.#layout.scroll && this.#layout.vertical ? -x : x; requestAnimationFrame(() => requestAnimationFrame(() => { this.#quiet = false; })); }
   #settle(o: number) { if (this.#layout.scroll) this.#moveTo(o <= 0 ? 0 : o >= this.#length ? this.#extent() : Math.max(0, this.#whereIs(o) - 24)); else { this.#page = this.#pageAt(o); this.#moveTo(this.#page * this.#step()); } }
   /** The first character at or past a distance along the chapter. */
   #firstFrom(x: number) { let lo = 0, hi = this.#length; while (lo < hi) { const m = (lo + hi) >> 1; if (this.#whereIs(m) < x) lo = m + 1; else hi = m; } return Math.min(lo, Math.max(0, this.#length - 1)); }
@@ -122,22 +125,23 @@ export class Flow {
     this.#relight(); this.#events.onPlace(this.place(), by);
   }
   async turn(way: 1 | -1) {
-    this.unlight();
+    this.unlight(); this.#keepUp(); // A quick second turn comes before the browser tells that a bar went.
     if (this.#layout.scroll) {
       const pos = this.#pos(), end = this.#extent() - this.#span();
       if (way > 0 ? pos >= end - 2 : pos <= 2) return this.#cross(way);
       const to = Math.max(0, Math.min(end, pos + way * (this.#span() - 60))); this.#host.scrollTo({ [this.#along() ? "top" : "left"]: !this.#along() ? -to : to, behavior: calm() ? "auto" : "smooth" }); return;
     }
     const to = this.#page + way; if (to < 0 || to >= this.#pages) return this.#cross(way);
-    this.#kept = { height: this.#host.clientHeight, window: `${innerWidth}x${innerHeight}` }; this.#page = to; this.#moveTo(to * this.#step()); this.#slide(way); const place = this.place(); this.#anchor = place.from.o; this.#events.onPlace(place, "user");
+    if (!this.#host.style.borderBottom) this.#kept = { height: this.#host.clientHeight, window: `${innerWidth}x${innerHeight}` }; this.#page = to; this.#moveTo(to * this.#step()); this.#slide(way); const place = this.place(); this.#anchor = place.from.o; this.#events.onPlace(place, "user");
   }
   async #cross(way: 1 | -1) {
     const s = this.#section + way; if (s < 0 || s >= this.#count) return; if (!await this.#open(s)) return;
     this.#anchor = way > 0 ? 0 : Math.max(1, this.#length); this.relayout(); this.#draw(); this.#slide(way); this.#events.onPlace(this.place(), "user");
   }
+  /** Moves the page, not the text in it: the browser would not scroll as far as the last page while its text is off its place. */
   #slide(way: 1 | -1) {
-    if (calm()) return; const d = way * (this.#layout.vertical ? -1 : 1) * Math.min(56, this.#host.clientWidth * 0.12);
-    this.#turning = this.#body.animate([{ transform: `translateX(${d}px)`, opacity: 0.1 }, { transform: "none", opacity: 1 }], { duration: 190, easing: "cubic-bezier(.2,.7,.2,1)" });
+    this.#turning?.cancel(); if (calm()) return; const d = way * (this.#layout.vertical ? -1 : 1) * Math.min(56, this.#host.clientWidth * 0.12);
+    this.#turning = this.#host.animate([{ transform: `translateX(${d}px)`, opacity: 0.1 }, { transform: "none", opacity: 1 }], { duration: 190, easing: "cubic-bezier(.2,.7,.2,1)" });
   }
   #onScroll = () => {
     if (!this.#layout.scroll) { const x = this.#page * this.#step(); if (!this.#quiet && Math.abs(this.#pos() - x) > 1) this.#moveTo(x); return; } // Selecting past the edge must not move the page.

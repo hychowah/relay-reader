@@ -36,15 +36,22 @@ test("a phone's handle held at the end of the page turns it, across and downward
   }
   await p.close();
 });
-test("turning back from a chapter's first page shows the last page of the one before, across and downwards, also while a bar shows", async () => {
+test("turning back from a chapter's first page shows the last page of the one before, across and downwards, with and without a bar", async () => {
   const p = await a.open(PHONE); await p.click(".book:has-text('孫子') .open"); await p.waitForSelector(".bk p");
-  for (const way of ["Across", "直排"]) {
-    a.store.setProgress(zh, { s: 1, o: 0, at: Date.now(), device: "t", deviceName: "t" }); await p.reload(); await p.waitForSelector(".bk p"); await p.waitForSelector(".notice"); await p.touchscreen.tap(195, 420); await p.click(".thumb >> text=Text"); await p.click(`.panel >> text=${way}`); await p.click(".panel [aria-label=Close]"); await p.waitForTimeout(300);
+  for (const [way, bar] of [["Across", true], ["Across", false], ["直排", true]] as const) {
+    a.store.setProgress(zh, { s: 1, o: 0, at: Date.now(), device: "t", deviceName: "t" }); await p.reload(); await p.waitForSelector(".bk p"); await p.waitForSelector(".notice"); await p.touchscreen.tap(195, 420); await p.click(".thumb >> text=Text"); await p.click(`.panel >> text=${way}`); await p.click(".panel [aria-label=Close]"); if (!bar) await p.click("[aria-label=Dismiss]"); await p.waitForTimeout(300);
     const from = await shown(p); await p.keyboard.press("PageUp"); await p.waitForTimeout(400); assert.equal(await p.locator(".notice").count(), 0); const last = await shown(p); assert.notEqual(last.chapter, from.chapter); assert.ok(last.first > 100 && last.last >= last.length - 2, `${way}: ${JSON.stringify(last)}`);
-    const off = await p.evaluate(() => { const f = document.querySelector(".flow")!, down = !!f.querySelector(".vertical"), step = parseFloat(getComputedStyle(f.firstElementChild!).columnGap) + (down ? f.clientHeight : f.clientWidth); return (down ? f.scrollTop : f.scrollLeft) % step; }); assert.equal(off, 0, `${way}: the page is not cut off`);
+    const off = await p.evaluate(() => { const f = document.querySelector(".flow")!, down = !!f.querySelector(".vertical"), step = parseFloat(getComputedStyle(f.firstElementChild!).columnGap) + (down ? f.clientHeight : f.clientWidth); return (down ? f.scrollTop : f.scrollLeft) % step; }); assert.equal(off, 0, `${way}, ${bar ? "a" : "no"} bar: the page is not cut off`);
     await p.keyboard.press("PageDown"); await p.waitForTimeout(400); const again = await shown(p); assert.deepEqual([again.chapter, again.first], [from.chapter, from.first], `${way}: and forward again`);
   }
   await p.close();
+});
+test("a bar that comes in a later chapter cuts no line off", async () => {
+  // A page turned under a bar, then another chapter, and a bar of the same height again.
+  a.store.setProgress(zh, { s: 0, o: 3000, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(PHONE); await p.click(".book:has-text('孫子') .open"); await p.waitForSelector(".bk p"); await p.waitForSelector(".notice"); await p.waitForTimeout(300);
+  for (let i = 0; i < 9 && (await shown(p)).chapter !== "作戰第二"; i++) { await p.keyboard.press("PageDown"); await p.waitForTimeout(300); } await p.keyboard.press("PageUp"); await p.waitForTimeout(400);
+  const read = await fetch(`${a.url}/api/books/${zh}/progress`, { method: "PUT", headers: { "content-type": "application/json", origin: a.url }, body: JSON.stringify({ s: 0, o: 0, at: Date.now(), device: "mac", deviceName: "Mac" }) }); assert.ok(read.ok); await p.waitForSelector(".notice"); await p.waitForTimeout(300);
+  const later = await shown(p); await p.keyboard.press("PageUp"); await p.waitForTimeout(400); const before = await shown(p); assert.ok(later.first > before.last && later.first <= before.last + 3, `${before.last}, then ${later.first}`); await p.close();
 });
 test("in a chapter of very short paragraphs, the place saved and the bookmark are those of the page shown", async () => {
   const short = (await a.store.add(epub({ title: "Short Lines", chapters: [{ title: "Talk", paragraphs: Array.from({ length: 400 }, (_, i) => "Yes.".slice(0, 1 + i % 4)) }] }), "short.epub")).id;

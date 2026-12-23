@@ -65,8 +65,17 @@ test("the first page turned while a bar shows goes on from the last word, and st
   ] as const) {
     a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(device); await openBook(p); if (bar === ".away") await p.click("text=see the deep part"); await p.waitForSelector(bar); await p.waitForTimeout(300); const before = await shown(p);
     await turn(p); await p.waitForSelector(bar, { state: "detached" }); await p.waitForTimeout(300); const now = await shown(p); assert.ok(now.first > before.last && now.first <= before.last + 3, `${way}: ${before.last}, then ${now.first}`);
-    const saved = a.store.book(id).progress!; assert.ok(saved.o > before.last && saved.o <= now.first, `${way}: saved ${saved.o}, shown from ${now.first}`); await p.close();
+    const saved = a.store.book(id).progress!; assert.ok(saved.o > before.last && saved.o <= now.first, `${way}: saved ${saved.o}, shown from ${now.first}`);
+    const height = () => p.evaluate(() => document.querySelector(".flow")!.clientHeight), kept = await height(); if (way === "key") for (const key of ["ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight"]) { await p.keyboard.press(key); await p.waitForTimeout(120); assert.equal(await height(), kept, "the page keeps its size, also where that is no whole number"); } await p.close();
   }
+});
+
+test("two quick turns while a bar shows move two pages", async () => {
+  a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(PHONE); await openBook(p); await p.waitForSelector(".notice"); const one = await shown(p);
+  // The second comes when the bar is gone but the browser has not yet told of the new size.
+  await p.evaluate(async () => { for (let i = 0; i < 2; i++) { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); for (let k = 0; k < 50; k++) await Promise.resolve(); } });
+  await p.waitForTimeout(300); const three = await shown(p), saved = a.store.book(id).progress!.o; await p.keyboard.press("ArrowLeft"); await p.waitForTimeout(300); const two = await shown(p);
+  for (const [x, y] of [[one, two], [two, three]]) assert.ok(y.first > x.last && y.first <= x.last + 3, `${x.last}, then ${y.first}`); assert.ok(Math.abs(saved - three.first) <= 1, `saved ${saved}, shown from ${three.first}`); await p.close();
 });
 
 test("a highlight stays on its words, and the page on its place, through every size and layout", async () => {
