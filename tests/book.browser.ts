@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import type { Page } from "playwright-core";
 import { epub } from "./fixtures.ts";
-import { DESK, PHONE, start } from "./harness.ts";
+import { DESK, PHONE, shown, start } from "./harness.ts";
 
 let a: Awaited<ReturnType<typeof start>>, id = ""; before(async () => { a = await start(); id = (await a.store.add(epub(), "pond.epub")).id; }); after(() => a.stop());
 const openBook = async (p: Page) => { await p.click(".book .open"); await p.waitForSelector(".bk p"); await p.waitForTimeout(250); };
@@ -56,6 +56,17 @@ test("a finished selection, and one on the chapter's last page, does not turn th
   await drag(); await p.mouse.up(); await p.waitForTimeout(1000); assert.deepEqual(await page(), first, "the button was let go"); await p.keyboard.press("Escape");
   const onLast = () => p.evaluate(() => { const f = document.querySelector(".flow")!; return f.scrollLeft + f.clientWidth * 1.5 > f.scrollWidth; }); for (let i = 0; i < 20 && !await onLast(); i++) { await p.keyboard.press("ArrowRight"); await p.waitForTimeout(200); }
   const last = await page(); assert.notDeepEqual(last, first); await drag(); await p.waitForTimeout(1000); assert.deepEqual(await page(), last, "a highlight cannot go into the next chapter"); await p.mouse.up();
+});
+
+test("the first page turned while a bar shows goes on from the last word, and stays there when the bar goes", async () => {
+  const swipe = (p: Page) => p.evaluate(() => { const el = document.querySelector(".flow")!, send = (type: string, x: number) => { const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: 400 }); el.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === "touchend" ? [] : [t], changedTouches: [t] })); }; send("touchstart", 300); send("touchend", 100); });
+  for (const [way, device, bar, turn] of [
+    ["key", DESK, ".notice", (p: Page) => p.keyboard.press("ArrowRight")], ["tap", PHONE, ".notice", (p: Page) => p.touchscreen.tap(370, 400)], ["swipe", PHONE, ".notice", swipe], ["hold", PHONE, ".notice", (p: Page) => selectLines(p, -1, -1)], ["way back", PHONE, ".away", (p: Page) => p.touchscreen.tap(370, 400)],
+  ] as const) {
+    a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(device); await openBook(p); if (bar === ".away") await p.click("text=see the deep part"); await p.waitForSelector(bar); await p.waitForTimeout(300); const before = await shown(p);
+    await turn(p); await p.waitForSelector(bar, { state: "detached" }); await p.waitForTimeout(300); const now = await shown(p); assert.ok(now.first > before.last && now.first <= before.last + 3, `${way}: ${before.last}, then ${now.first}`);
+    const saved = a.store.book(id).progress!; assert.ok(saved.o > before.last && saved.o <= now.first, `${way}: saved ${saved.o}, shown from ${now.first}`); await p.close();
+  }
 });
 
 test("a highlight stays on its words, and the page on its place, through every size and layout", async () => {

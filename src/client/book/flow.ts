@@ -10,12 +10,12 @@ const NAMES = ["yellow", "blue", "pink", "orange"] as const;
 export class Flow {
   readonly #host: HTMLElement; readonly #body: HTMLElement; readonly #load: (s: number) => Promise<string>; readonly #count: number; readonly #events: FlowEvents;
   #nodes: Text[] = []; #starts: number[] = []; #length = 0; #section = -1; #anchor = 0; #pages = 1; #page = 0; #columns = 1; #marks: MarkLike[] = []; #lamp: { span: Span; element: HTMLElement } | null = null;
-  #layout: Layout = { scroll: false, vertical: false, gap: 72 }; #turning: Animation | null = null; #observer: ResizeObserver; #ticket = 0; #scrollTimer = 0; #quiet = false; #convert: ((s: string) => string) | null = null;
+  #layout: Layout = { scroll: false, vertical: false, gap: 72 }; #turning: Animation | null = null; #observer: ResizeObserver; #ticket = 0; #scrollTimer = 0; #quiet = false; #kept: { height: number; window: string } | null = null; #gap = 72; #convert: ((s: string) => string) | null = null;
 
   constructor(host: HTMLElement, count: number, load: (s: number) => Promise<string>, events: FlowEvents) {
     this.#host = host; this.#count = count; this.#load = load; this.#events = events;
     this.#body = document.createElement("div"); this.#body.className = "bk"; host.replaceChildren(this.#body);
-    let size = ""; this.#observer = new ResizeObserver(() => { const now = `${host.clientWidth}x${host.clientHeight}`; if (now !== size) { size = now; this.relayout(); } }); this.#observer.observe(host);
+    let size = ""; this.#observer = new ResizeObserver(() => { this.#fit(); const now = `${host.clientWidth}x${host.clientHeight}+${this.#gap}`; if (now !== size) { size = now; this.relayout(); } }); this.#observer.observe(host, { box: "border-box" });
     host.addEventListener("scroll", this.#onScroll, { passive: true });
   }
   destroy() { this.#observer.disconnect(); this.#host.removeEventListener("scroll", this.#onScroll); clearTimeout(this.#scrollTimer); this.#ticket++; for (const n of NAMES) CSS.highlights?.delete(`hl-${n}`); CSS.highlights?.delete("hl-note"); this.#body.remove(); }
@@ -37,7 +37,7 @@ export class Flow {
     const ticket = ++this.#ticket, html = await this.#load(s); if (ticket !== this.#ticket) return false;
     const doc = new DOMParser().parseFromString(`<div xmlns="http://www.w3.org/1999/xhtml">${html}</div>`, "application/xhtml+xml");
     if (doc.querySelector("parsererror")) throw new Error("This chapter could not be shown.");
-    this.unlight(); this.#body.replaceChildren(...[...doc.documentElement.childNodes].map((n) => document.importNode(n, true))); this.#section = s;
+    this.unlight(); this.#kept = null; this.#fit(); this.#body.replaceChildren(...[...doc.documentElement.childNodes].map((n) => document.importNode(n, true))); this.#section = s;
     this.#nodes = []; this.#starts = []; this.#length = 0; const w = document.createTreeWalker(this.#body, NodeFilter.SHOW_TEXT);
     while (w.nextNode()) { const n = w.currentNode as Text; this.#nodes.push(n); this.#starts.push(this.#length); this.#length += n.length; if (this.#convert) n.data = this.#same(n.data); }
     for (const img of this.#body.querySelectorAll("img")) img.addEventListener("load", () => this.relayout(), { once: true });
@@ -65,10 +65,18 @@ export class Flow {
   #pos() { return this.#along() ? this.#host.scrollTop : Math.abs(this.#host.scrollLeft); }
   #span() { return this.#along() ? this.#host.clientHeight : this.#host.clientWidth; }
   #extent() { return this.#along() ? this.#host.scrollHeight : this.#host.scrollWidth; }
-  #step() { return this.#span() + this.#layout.gap; }
-  setLayout(l: Layout) { this.#layout = l; this.relayout(); }
+  #step() { return this.#span() + this.#gap; }
+  setLayout(l: Layout) { this.#layout = l; this.#fit(); this.relayout(); }
+  /** Once a page is turned, the chapter's pages do not grow when a bar over or under them goes: other words would come
+   *  on the page, and the ones that moved back a page would never be read. The room left over is border, so it still takes
+   *  taps; where pages follow downwards, the next one starts below it. A new chapter takes all the room, and so does a
+   *  window of another size while it lasts. */
+  #fit() {
+    const h = this.#host, k = this.#kept, spare = k && !this.#layout.scroll && k.window === `${innerWidth}x${innerHeight}` ? Math.ceil(h.getBoundingClientRect().height - k.height) : 0;
+    h.style.borderBottom = spare > 0 ? `${spare}px solid transparent` : ""; this.#gap = this.#layout.gap + (this.#layout.vertical ? Math.max(0, spare) : 0);
+  }
   relayout() {
-    const h = this.#host, b = this.#body, { scroll, vertical, gap } = this.#layout, W = h.clientWidth, H = h.clientHeight; if (!W || !H) return;
+    const h = this.#host, b = this.#body, { scroll, vertical } = this.#layout, gap = this.#gap, W = h.clientWidth, H = h.clientHeight; if (!W || !H) return;
     h.classList.toggle("scrolling", scroll); b.classList.toggle("vertical", vertical);
     this.#columns = !scroll && !vertical && W >= 820 ? 2 : 1;
     const width = this.#columns === 2 ? (W - gap) / 2 : vertical ? H : W;
@@ -76,17 +84,27 @@ export class Flow {
     if (this.#section < 0) return;
     this.#measure(); this.#settle(this.#anchor); this.#relight(); this.#events.onPlace(this.place(), "layout");
   }
-  #measure() { this.#pages = this.#layout.scroll ? 1 : Math.max(1, Math.round((this.#extentOfText() + this.#layout.gap) / this.#step())); }
-  #extentOfText() { const down = this.#along(); const b = this.#body.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(this.#body); const c = r.getBoundingClientRect(); const far = down ? c.bottom - b.top : c.right - b.left; return Math.max(this.#span(), Math.ceil((far - 1) / this.#step()) * this.#step() - this.#layout.gap); }
+  #measure() { this.#pages = this.#layout.scroll ? 1 : Math.max(1, Math.round((this.#extentOfText() + this.#gap) / this.#step())); }
+  #extentOfText() { const down = this.#along(); const b = this.#body.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(this.#body); const c = r.getBoundingClientRect(); const far = down ? c.bottom - b.top : c.right - b.left; return Math.max(this.#span(), Math.ceil((far - 1) / this.#step()) * this.#step() - this.#gap); }
+  /** The box of a character. One without a box, such as the break between two paragraphs, takes the next that has one, or
+   *  at the chapter's end the last: places are searched for, so they must follow the order of the text. */
+  #boxOf(o: number): DOMRect | undefined {
+    const boxes = (from: number, to: number) => from < to ? [...this.range(from, to)!.getClientRects()].filter((x) => x.width + x.height > 0) : [];
+    const own = boxes(o, Math.min(this.#length, o + 1))[0]; if (own || !this.#nodes.length) return own; const at = this.#nodes.indexOf(this.#point(o)![0]), end = (i: number) => this.#starts[i] + this.#nodes[i].length;
+    for (let i = at; i < this.#nodes.length; i++) { const next = boxes(Math.max(o, this.#starts[i]), end(i))[0]; if (next) return next; }
+    for (let i = at; i >= 0; i--) { const last = boxes(this.#starts[i], Math.min(o, end(i))).at(-1); if (last) return last; }
+  }
   /** How far along the chapter a character sits. */
   #whereIs(o: number): number {
-    const r = this.range(o, Math.min(this.#length, o + 1)); const q = r && [...r.getClientRects()].find((x) => x.width + x.height > 0) || r?.startContainer.parentElement?.getBoundingClientRect(); if (!q) return 0; const h = this.#host.getBoundingClientRect();
+    const q = this.#boxOf(o); if (!q) return 0; const h = this.#host.getBoundingClientRect();
     if (this.#along()) return q.top - h.top + this.#host.scrollTop;
     return this.#layout.scroll && this.#layout.vertical ? h.right - q.right - this.#host.scrollLeft : q.left - h.left + this.#host.scrollLeft;
   }
-  #pageAt(o: number) { return Math.max(0, Math.min(this.#pages - 1, Math.floor((this.#whereIs(o) + 2) / this.#step()))); }
-  #moveTo(x: number) { this.#quiet = true; if (this.#along()) this.#host.scrollTop = x; else this.#host.scrollLeft = this.#layout.scroll && this.#layout.vertical ? -x : x; requestAnimationFrame(() => requestAnimationFrame(() => { this.#quiet = false; })); }
-  #settle(o: number) { if (this.#layout.scroll) this.#moveTo(o <= 0 ? 0 : Math.max(0, this.#whereIs(o) - 24)); else { this.#page = this.#pageAt(o); this.#moveTo(this.#page * this.#step()); } }
+  /** Offset 0 is the first page and any from the chapter's length on the last, also where those hold only a picture. */
+  #pageAt(o: number) { return o <= 0 ? 0 : o >= this.#length ? this.#pages - 1 : Math.max(0, Math.min(this.#pages - 1, Math.floor((this.#whereIs(o) + 2) / this.#step()))); }
+  /** Ends the slide of a turn first: while the text is off its place, the browser may not scroll as far as the last page. */
+  #moveTo(x: number) { this.#turning?.cancel(); this.#quiet = true; if (this.#along()) this.#host.scrollTop = x; else this.#host.scrollLeft = this.#layout.scroll && this.#layout.vertical ? -x : x; requestAnimationFrame(() => requestAnimationFrame(() => { this.#quiet = false; })); }
+  #settle(o: number) { if (this.#layout.scroll) this.#moveTo(o <= 0 ? 0 : o >= this.#length ? this.#extent() : Math.max(0, this.#whereIs(o) - 24)); else { this.#page = this.#pageAt(o); this.#moveTo(this.#page * this.#step()); } }
   /** The first character at or past a distance along the chapter. */
   #firstFrom(x: number) { let lo = 0, hi = this.#length; while (lo < hi) { const m = (lo + hi) >> 1; if (this.#whereIs(m) < x) lo = m + 1; else hi = m; } return Math.min(lo, Math.max(0, this.#length - 1)); }
   place(): Place {
@@ -111,15 +129,14 @@ export class Flow {
       const to = Math.max(0, Math.min(end, pos + way * (this.#span() - 60))); this.#host.scrollTo({ [this.#along() ? "top" : "left"]: !this.#along() ? -to : to, behavior: calm() ? "auto" : "smooth" }); return;
     }
     const to = this.#page + way; if (to < 0 || to >= this.#pages) return this.#cross(way);
-    this.#page = to; this.#moveTo(to * this.#step()); this.#slide(way); const place = this.place(); this.#anchor = place.from.o; this.#events.onPlace(place, "user");
+    this.#kept = { height: this.#host.clientHeight, window: `${innerWidth}x${innerHeight}` }; this.#page = to; this.#moveTo(to * this.#step()); this.#slide(way); const place = this.place(); this.#anchor = place.from.o; this.#events.onPlace(place, "user");
   }
   async #cross(way: 1 | -1) {
     const s = this.#section + way; if (s < 0 || s >= this.#count) return; if (!await this.#open(s)) return;
-    this.#anchor = way > 0 ? 0 : Math.max(0, this.#length - 1); this.relayout(); this.#draw(); this.#slide(way);
-    const place = this.place(); if (!this.#layout.scroll) this.#anchor = place.from.o; this.#events.onPlace(place, "user");
+    this.#anchor = way > 0 ? 0 : Math.max(1, this.#length); this.relayout(); this.#draw(); this.#slide(way); this.#events.onPlace(this.place(), "user");
   }
   #slide(way: 1 | -1) {
-    this.#turning?.cancel(); if (calm()) return; const d = way * (this.#layout.vertical ? -1 : 1) * Math.min(56, this.#host.clientWidth * 0.12);
+    if (calm()) return; const d = way * (this.#layout.vertical ? -1 : 1) * Math.min(56, this.#host.clientWidth * 0.12);
     this.#turning = this.#body.animate([{ transform: `translateX(${d}px)`, opacity: 0.1 }, { transform: "none", opacity: 1 }], { duration: 190, easing: "cubic-bezier(.2,.7,.2,1)" });
   }
   #onScroll = () => {
@@ -145,7 +162,7 @@ export class Flow {
     const b = this.#body.getBoundingClientRect(), h = this.#host.getBoundingClientRect(), all = lineBoxes(this.range(span.o, Math.min(span.e, this.#length))!.getClientRects(), this.#layout.vertical);
     const seen = all.filter((r) => r.left < h.right && r.left + r.width > h.left && r.top < h.bottom && r.top + r.height > h.top);
     const boxes = (seen.length ? seen : all).map((r) => ({ ...r, left: r.left - b.left, top: r.top - b.top })); if (this.#layout.vertical) return light(this.#body, boxes, true);
-    const W = this.#host.clientWidth, w = this.#columns === 2 ? (W - this.#layout.gap) / 2 : W, step = w + this.#layout.gap, at = this.#layout.scroll ? [0] : boxes.map((r) => Math.floor((r.left + 1) / step)), first = Math.min(...at);
+    const W = this.#host.clientWidth, w = this.#columns === 2 ? (W - this.#gap) / 2 : W, step = w + this.#gap, at = this.#layout.scroll ? [0] : boxes.map((r) => Math.floor((r.left + 1) / step)), first = Math.min(...at);
     return light(this.#body, boxes, false, { left: first * step, width: (Math.max(...at) - first) * step + w });
   }
   #relight() { if (!this.#lamp) return; const { span } = this.#lamp; this.#lamp.element.remove(); if (span.s !== this.#section) { this.#lamp = null; return; } const { element } = this.#lightUp(span); element.getAnimations({ subtree: true }).forEach((a) => a.finish()); this.#lamp = { span, element }; }

@@ -19,3 +19,9 @@ export async function start(relayOrigins: string[] = []) {
     async stop() { await browser.close(); (server as unknown as { closeAllConnections?(): void }).closeAllConnections?.(); await new Promise((ok) => server.close(ok)); store.close(); rmSync(dir, { recursive: true, force: true }); },
   };
 }
+/** The first and last characters a book page shows, as offsets in its chapter, measured from the glyphs on the screen. */
+export const shown = (p: Page) => p.evaluate(() => {
+  const f = document.querySelector(".flow")!.getBoundingClientRect(), t = document.createTreeWalker(document.querySelector(".bk")!, NodeFilter.SHOW_TEXT); let at = 0, first = -1, last = -1;
+  while (t.nextNode()) { const n = t.currentNode as Text; for (let i = 0; i < n.length; i++) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); if (b.width < 2 || b.height < 2 || b.left < f.left - 1 || b.right > f.right + 1 || b.top < f.top - 1 || b.bottom > f.bottom + 1) continue; if (first < 0) first = at + i; last = at + i; } at += n.length; }
+  return { chapter: document.querySelector(".bk h2")!.textContent, first, last, length: at };
+});

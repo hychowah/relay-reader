@@ -75,6 +75,8 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   until "Read from here". A link, search hit or chapter counts once the user reads on from it.
 - **Two devices.** The latest page read wins. A device in use is offered the newer page, never moved.
   A note changed on two devices keeps both texts.
+- **A page keeps its size once turned.** When a bar over or under it goes, `book/flow.ts` leaves the room empty until the next
+  chapter: taller pages would hold other words, and the reader would miss some or stay on the same page.
 - **Selecting over pages** is the browser's own selection throughout: its drag survives the page turning under it, on a computer
   and with Android's handles. Never set the selection from code during a drag. Android does not tell the page when a finger
   leaves a handle, so the page turns only when the end rests at the very end of the page.
