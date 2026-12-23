@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import type { Page } from "playwright-core";
 import { epub } from "./fixtures.ts";
@@ -80,14 +81,25 @@ test("two quick turns while a bar shows move two pages", async () => {
 
 test("the decode turn, picked on a phone, uncovers the next page from the top left and leaves its text alone", async () => {
   a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(PHONE); await openBook(p);
-  await p.touchscreen.tap(195, 400); await p.click(".thumb >> text=Text"); await p.click("text=Decode"); await p.reload(); await p.waitForSelector(".bk p"); await p.waitForTimeout(250); const before = await shown(p), text = () => p.evaluate(() => document.querySelector(".bk")!.textContent), words = await text();
+  await p.touchscreen.tap(195, 400); await p.click(".thumb >> text=Text"); await Promise.all([p.waitForSelector(".decode", { state: "attached" }), p.click("text=Decode")]); await p.reload(); await p.waitForSelector(".bk p"); await p.waitForTimeout(250); const before = await shown(p), text = () => p.evaluate(() => document.querySelector(".bk")!.textContent), words = await text();
   await p.keyboard.press("ArrowRight"); const half = await p.evaluate(async () => {
     const c = document.querySelector<HTMLCanvasElement>(".decode")!, clock = c.getAnimations()[0]; clock.pause(); clock.currentTime = Number(clock.effect!.getComputedTiming().endTime) / 2; await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
-    const covered = (x: number, y: number) => c.getContext("2d")!.getImageData(x, y, 1, 1).data[3] > 0; const ink = [0x19, 0x1b, 0x1a], middle = c.getContext("2d")!.getImageData(c.width * 0.4, c.height * 0.4, c.width * 0.2, c.height * 0.2).data; let noise = false; for (let i = 0; i < middle.length; i += 4) noise ||= ink.every((v, k) => middle[i + k] === v);
-    return { first: covered(0, 0), noise, last: covered(c.width - 1, c.height - 1) };
+    const covered = (x: number, y: number) => c.getContext("2d")!.getImageData(x, y, 1, 1).data[3] > 0; // Squares have two shades on the paper, give or take a rounding. Smooth letters have many.
+    const middle = c.getContext("2d")!.getImageData(c.width * 0.45, c.height * 0.45, c.width * 0.1, c.height * 0.1).data, reds = [...middle].filter((v, i) => i % 4 === 0 && v < 240), two = reds.filter((v) => Math.abs(v - 0x19) < 8 || Math.abs(v - 0x94) < 8);
+    return { first: covered(0, 0), squares: two.length > 0.9 * reds.length && two.length > 0, last: covered(c.width - 1, c.height - 1) };
   });
-  assert.deepEqual(half, { first: false, noise: true, last: true }); assert.equal(await text(), words); const now = await shown(p); assert.ok(now.first > before.last && now.first <= before.last + 3, `${before.last}, then ${now.first}`);
+  assert.deepEqual(half, { first: false, squares: true, last: true }); assert.equal(await text(), words); const now = await shown(p); assert.ok(now.first > before.last && now.first <= before.last + 3, `${before.last}, then ${now.first}`);
   await p.evaluate(() => document.querySelector(".decode")!.getAnimations()[0].finish()); await p.waitForSelector(".decode", { state: "detached" }); await p.close();
+});
+
+test("a decode turn starts from the page as it was, with its highlights and its hyphenated words", async () => {
+  const words = "Nobody understood the extraordinary circumstances surrounding the disappearance. ", book = (await a.store.add(epub({ title: "Hyphens", chapters: [{ title: "One", paragraphs: Array.from({ length: 40 }, () => words.repeat(4)) }] }), "hyphens.epub")).id;
+  const p = await a.open(); await p.evaluate(() => localStorage.setItem("reader.look", JSON.stringify({ turn: "decode" }))); await p.reload(); await p.click(".book:has-text('Hyphens') .open"); await p.waitForSelector(".bk p"); await select(p, "understood the extraordinary"); await p.click("[aria-label='Highlight yellow']"); await p.waitForFunction(() => CSS.highlights.has("hl-yellow")); await p.waitForTimeout(250);
+  assert.ok(await p.evaluate(() => { const n = document.querySelector(".bk p")!.firstChild as Text, r = document.createRange(); return [...n.data].some((c, i) => { r.setStart(n, i); r.setEnd(n, i + 1); return c.trim() && r.getClientRects().length > 1; }); }), "the browser hyphenates a word");
+  /** The page in blocks of about a letter, so that only a letter or a colour out of place shows. */
+  const blocks = async () => { const image = await loadImage(await p.locator(".flow").screenshot()), c = createCanvas(Math.round(image.width / 10), Math.round(image.height / 10)), pen = c.getContext("2d"); pen.imageSmoothingQuality = "high"; pen.drawImage(image, 0, 0, c.width, c.height); return pen.getImageData(0, 0, c.width, c.height).data; };
+  const before = await blocks(); await p.evaluate(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); const clock = document.querySelector(".decode")!.getAnimations()[0]; clock.pause(); clock.currentTime = 0; await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); });
+  const after = await blocks(), most = before.reduce((m, v, i) => Math.max(m, Math.abs(v - after[i])), 0); assert.ok(most < 40, `a block differs by ${most}`); await p.close(); await a.store.remove(book);
 });
 
 test("a second decode turn takes over from the first, and with less motion there is none", async () => {

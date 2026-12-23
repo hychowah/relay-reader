@@ -71,8 +71,8 @@ export class Flow {
   #size() { return `${this.#host.clientWidth}x${this.#host.clientHeight}+${this.#gap}`; }
   /** Lays the text out again if the room for it has changed. */
   #keepUp() { this.#fit(); if (this.#size() !== this.#laid) this.relayout(); }
-  /** How a page turn looks. */
-  setTurn(style: DevicePrefs["turn"]) { this.#style = style; }
+  /** How a page turn looks. A change plays once on the page shown, so the user sees what they picked. */
+  setTurn(style: DevicePrefs["turn"]) { if (style === this.#style) return; this.#style = style; if (this.#section >= 0) this.#leave(1)(); }
   setLayout(l: Layout) { this.#layout = l; this.#fit(); this.relayout(); }
   /** Once a page is turned, the chapter's pages do not grow when a bar over or under them goes: other words would come
    *  on the page, and the ones that moved back a page would never be read. The room left over is border, so it still takes

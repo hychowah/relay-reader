@@ -4,7 +4,7 @@ An ebook reader for one person that runs as a Relay app. The library is kept on 
 read on any device; the page, bookmarks, highlights and notes stay in step.
 
 - **Books:** EPUB, MOBI, AZW3 and TXT, with text size, typeface, spacing, margins, four themes, pages
-  or scrolling. A page turn slides, or decodes like the text on a film's hacked screen. Chinese books can run downwards and change between 繁體 and 简体.
+  or scrolling. A page turn slides, or decodes: the words break into pixels and settle as the next ones. Chinese books can run downwards and change between 繁體 and 简体.
 - **PDFs:** whole page, full width, or one column at a time in reading order. A figure can be boxed,
   marked and copied.
 - **Notes:** highlights in four colours with notes, over several pages of a chapter if you like, and a notebook across all
