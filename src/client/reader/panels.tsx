@@ -56,5 +56,6 @@ export function Look({ book, chinese, prefs, device, onPrefs, onDevice, onClose 
       : <Choice legend="Typeface" value={prefs.font} onPick={(v) => onPrefs({ font: v })} options={[{ value: "charter", label: "Charter", className: "ff-charter" }, { value: "palatino", label: "Palatino", className: "ff-palatino" }, { value: "sans", label: "Sans" }]} />}
     <Choice legend="Line spacing" value={device.spacing} onPick={(v) => onDevice({ spacing: v })} options={["Tight", "Normal", "Open"].map((label, value) => ({ value, label }))} />
     <Choice legend="Margins" value={device.margin} onPick={(v) => onDevice({ margin: v })} options={["Narrow", "Normal", "Wide"].map((label, value) => ({ value, label }))} />
-    <Choice legend="Movement" value={device.flow} onPick={(v) => onDevice({ flow: v })} options={[{ value: "pages", label: "Turn pages" }, { value: "scroll", label: "Scroll" }]} /></div></Panel>;
+    <Choice legend="Movement" value={device.flow} onPick={(v) => onDevice({ flow: v })} options={[{ value: "pages", label: "Turn pages" }, { value: "scroll", label: "Scroll" }]} />
+    {device.flow === "pages" && <Choice legend="Page turn" value={device.turn} onPick={(v) => onDevice({ turn: v })} options={[{ value: "slide", label: "Slide" }, { value: "decode", label: "Decode" }]} />}</div></Panel>;
 }

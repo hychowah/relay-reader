@@ -77,6 +77,8 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   A note changed on two devices keeps both texts.
 - **A page keeps its size once turned.** When a bar over or under it goes, `book/flow.ts` leaves the room empty until the next
   chapter: taller pages would hold other words, and the reader would miss some or stay on the same page.
+- **A page turn's effect never changes the text.** The page has already turned when it plays: slide moves the whole page, decode
+  covers it. Places, highlights and a held selection depend on the text.
 - **Selecting over pages** is the browser's own selection throughout: its drag survives the page turning under it, on a computer
   and with Android's handles. Never set the selection from code during a drag. Android does not tell the page when a finger
   leaves a handle, so the page turns only when the end rests at the very end of the page.

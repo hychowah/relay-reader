@@ -1,13 +1,14 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import { api } from "../api.ts";
 import type { BookDetail, Mark } from "../../shared/types.ts";
+import type { DevicePrefs } from "../device.ts";
 import type { Surface, SurfaceEvents } from "../surface.ts";
 import { swipes } from "../gestures.ts";
 import { Flow, type Layout } from "./flow.ts";
 import { bookSelection } from "./selection.ts";
 
-interface Props { ref: Ref<Surface>; book: BookDetail; marks: Mark[]; layout: Layout; style: React.CSSProperties; lang?: string; convert: ((s: string) => string) | null; /** Changes when the typeface or size does. */ look: string; events: SurfaceEvents }
-export function BookPage({ ref, book, marks, layout, style, lang, convert, look, events }: Props) {
+interface Props { ref: Ref<Surface>; book: BookDetail; marks: Mark[]; layout: Layout; turn: DevicePrefs["turn"]; style: React.CSSProperties; lang?: string; convert: ((s: string) => string) | null; /** Changes when the typeface or size does. */ look: string; events: SurfaceEvents }
+export function BookPage({ ref, book, marks, layout, turn, style, lang, convert, look, events }: Props) {
   const host = useRef<HTMLDivElement>(null), flow = useRef<Flow>(null!), on = useRef(events); on.current = events;
   useLayoutEffect(() => {
     const el = host.current!; const f = new Flow(el, book.lengths.length, (s) => api.section(book.id, s), { onPlace: (p, by) => on.current.onPlace(p, by) }); flow.current = f;
@@ -29,6 +30,7 @@ export function BookPage({ ref, book, marks, layout, style, lang, convert, look,
   }), []);
   useLayoutEffect(() => { flow.current.setMarks(marks); }, [marks]);
   useLayoutEffect(() => { flow.current.setConvert(convert); }, [convert]);
+  useLayoutEffect(() => { flow.current.setTurn(turn); }, [turn]);
   useLayoutEffect(() => { flow.current.setLayout(layout); void document.fonts.ready.then(() => flow.current.relayout()); }, [layout.scroll, layout.vertical, layout.gap, look]);
   return <div className="flow" ref={host} style={style} lang={lang} tabIndex={-1} />;
 }

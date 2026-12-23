@@ -78,6 +78,37 @@ test("two quick turns while a bar shows move two pages", async () => {
   for (const [x, y] of [[one, two], [two, three]]) assert.ok(y.first > x.last && y.first <= x.last + 3, `${x.last}, then ${y.first}`); assert.ok(Math.abs(saved - three.first) <= 1, `saved ${saved}, shown from ${three.first}`); await p.close();
 });
 
+test("the decode turn, picked on a phone, uncovers the next page from the top left and leaves its text alone", async () => {
+  a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(PHONE); await openBook(p);
+  await p.touchscreen.tap(195, 400); await p.click(".thumb >> text=Text"); await p.click("text=Decode"); await p.reload(); await p.waitForSelector(".bk p"); await p.waitForTimeout(250); const before = await shown(p), text = () => p.evaluate(() => document.querySelector(".bk")!.textContent), words = await text();
+  await p.keyboard.press("ArrowRight"); const half = await p.evaluate(async () => {
+    const c = document.querySelector<HTMLCanvasElement>(".decode")!, clock = c.getAnimations()[0]; clock.pause(); clock.currentTime = Number(clock.effect!.getComputedTiming().endTime) / 2; await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    const covered = (x: number, y: number) => c.getContext("2d")!.getImageData(x, y, 1, 1).data[3] > 0; const ink = [0x19, 0x1b, 0x1a], middle = c.getContext("2d")!.getImageData(c.width * 0.4, c.height * 0.4, c.width * 0.2, c.height * 0.2).data; let noise = false; for (let i = 0; i < middle.length; i += 4) noise ||= ink.every((v, k) => middle[i + k] === v);
+    return { first: covered(0, 0), noise, last: covered(c.width - 1, c.height - 1) };
+  });
+  assert.deepEqual(half, { first: false, noise: true, last: true }); assert.equal(await text(), words); const now = await shown(p); assert.ok(now.first > before.last && now.first <= before.last + 3, `${before.last}, then ${now.first}`);
+  await p.evaluate(() => document.querySelector(".decode")!.getAnimations()[0].finish()); await p.waitForSelector(".decode", { state: "detached" }); await p.close();
+});
+
+test("a second decode turn takes over from the first, and with less motion there is none", async () => {
+  a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(); await p.evaluate(() => localStorage.setItem("reader.look", JSON.stringify({ turn: "decode" }))); await p.reload(); await openBook(p); const step = () => p.evaluate(() => document.querySelector(".flow")!.scrollLeft);
+  const turn = (n: number) => p.evaluate(async (n) => { for (let i = 0; i < n; i++) document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); await Promise.resolve(); return document.querySelectorAll(".decode").length; }, n);
+  assert.equal(await turn(1), 1); const one = await step(); await p.keyboard.press("ArrowLeft"); assert.equal(await turn(2), 1); assert.equal(await step(), one * 2);
+  await p.emulateMedia({ reducedMotion: "reduce" }); await p.keyboard.press("ArrowLeft"); assert.equal(await p.locator(".decode").count(), 0); assert.equal(await step(), one); await p.close();
+});
+
+test("a decode turn runs into the next chapter, and ends when a link or a new window size moves the page", async () => {
+  a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(); await p.evaluate(() => localStorage.setItem("reader.look", JSON.stringify({ turn: "decode" }))); await p.reload(); await openBook(p); await p.click('[aria-label="Dismiss"]');
+  /** Turns the page and holds the effect, so it cannot end by itself. */
+  const hold = async (key: string) => { await p.keyboard.press(key); await p.waitForTimeout(100); await p.evaluate(() => document.querySelector(".decode")!.getAnimations()[0].pause()); };
+  await hold("ArrowRight"); await hold("ArrowLeft");
+  await p.evaluate(() => { const w = window as unknown as { bar: boolean }; new MutationObserver((_, o) => { if (!document.querySelector(".decode")) { w.bar = !!document.querySelector(".away"); o.disconnect(); } }).observe(document.querySelector(".flow")!, { childList: true }); });
+  await p.click("text=see the deep part"); await p.waitForSelector(".away"); assert.equal(await p.locator(".decode").count(), 0); assert.equal(await p.evaluate(() => (window as unknown as { bar: boolean }).bar), false, "it ends with the jump, before the way-back bar takes room");
+  await p.keyboard.press("ArrowLeft"); await p.waitForSelector(".away", { state: "detached" }); const chapter = () => p.textContent(".bk h2");
+  for (let i = 0; i < 6 && await chapter() !== "Evening"; i++) await hold("ArrowRight"); assert.equal(await chapter(), "Evening"); assert.equal(await p.locator(".decode").count(), 1);
+  await p.setViewportSize({ width: 1100, height: 700 }); await p.waitForSelector(".decode", { state: "detached" }); await p.close();
+});
+
 test("no page cuts the text at its edge, however far into a chapter, where the width is no whole number", async () => {
   const long = await a.store.add(epub({ title: "Long", chapters: [{ title: "One", paragraphs: Array.from({ length: 90 }, (_, i) => `Line ${i} of the pond, where the water stood still. `.repeat(8)) }] }), "long.epub");
   for (const [name, device] of [["phone", PHONE], ["computer, two columns", DESK]] as const) for (const part of [0.43, 0.57]) {

@@ -1,7 +1,9 @@
 // Lays out one chapter of an ebook as pages or as a scroll, and maps between screen and text offsets.
 // The page's own element scrolls in whole pages, so nothing here depends on the text size or typeface.
 import type { Position, Span } from "../../shared/types.ts";
+import type { DevicePrefs } from "../device.ts";
 import { calm, frames, light, lineBoxes, type MarkLike, type Place } from "../surface.ts";
+import { decode } from "./decode.ts";
 
 export interface Layout { scroll: boolean; vertical: boolean; gap: number }
 export interface FlowEvents { onPlace(p: Place, by: "user" | "jump" | "layout"): void }
@@ -10,7 +12,7 @@ const NAMES = ["yellow", "blue", "pink", "orange"] as const;
 export class Flow {
   readonly #host: HTMLElement; readonly #body: HTMLElement; readonly #load: (s: number) => Promise<string>; readonly #count: number; readonly #events: FlowEvents;
   #nodes: Text[] = []; #starts: number[] = []; #length = 0; #section = -1; #anchor = 0; #pages = 1; #page = 0; #columns = 1; #marks: MarkLike[] = []; #lamp: { span: Span; element: HTMLElement } | null = null;
-  #layout: Layout = { scroll: false, vertical: false, gap: 72 }; #turning: Animation | null = null; #observer: ResizeObserver; #ticket = 0; #scrollTimer = 0; #quiet = false; #kept: { height: number; window: string } | null = null; #gap = 72; #laid = ""; #convert: ((s: string) => string) | null = null;
+  #layout: Layout = { scroll: false, vertical: false, gap: 72 }; #turning: Animation | null = null; #style: DevicePrefs["turn"] = "slide"; #observer: ResizeObserver; #ticket = 0; #scrollTimer = 0; #quiet = false; #kept: { height: number; window: string } | null = null; #gap = 72; #laid = ""; #convert: ((s: string) => string) | null = null;
 
   constructor(host: HTMLElement, count: number, load: (s: number) => Promise<string>, events: FlowEvents) {
     this.#host = host; this.#count = count; this.#load = load; this.#events = events;
@@ -69,6 +71,8 @@ export class Flow {
   #size() { return `${this.#host.clientWidth}x${this.#host.clientHeight}+${this.#gap}`; }
   /** Lays the text out again if the room for it has changed. */
   #keepUp() { this.#fit(); if (this.#size() !== this.#laid) this.relayout(); }
+  /** How a page turn looks. */
+  setTurn(style: DevicePrefs["turn"]) { this.#style = style; }
   setLayout(l: Layout) { this.#layout = l; this.#fit(); this.relayout(); }
   /** Once a page is turned, the chapter's pages do not grow when a bar over or under them goes: other words would come
    *  on the page, and the ones that moved back a page would never be read. The room left over is border, so it still takes
@@ -80,7 +84,7 @@ export class Flow {
   }
   /** Lays the text out for the size there is, and notes it in `#laid`: a bar that comes or goes is a change from that. */
   relayout() {
-    const h = this.#host, b = this.#body, { scroll, vertical } = this.#layout, gap = this.#gap, W = h.clientWidth, H = h.clientHeight; if (!W || !H) return; this.#laid = this.#size();
+    const h = this.#host, b = this.#body, { scroll, vertical } = this.#layout, gap = this.#gap, W = h.clientWidth, H = h.clientHeight; if (!W || !H) return; if (this.#size() !== this.#laid) this.#turning?.cancel(); this.#laid = this.#size();
     h.classList.toggle("scrolling", scroll); b.classList.toggle("vertical", vertical);
     this.#columns = !scroll && !vertical && W >= 820 ? 2 : 1;
     const width = this.#columns === 2 ? (W - gap) / 2 : vertical ? H : W;
@@ -125,7 +129,7 @@ export class Flow {
   // Movement
   async goTo(p: Position, by: "user" | "jump" | "layout" = "jump") {
     const s = Math.max(0, Math.min(this.#count - 1, p.s)), other = s !== this.#section; if (!await this.#open(s)) return;
-    this.#anchor = p.o; const old = this.#page;
+    this.#turning?.cancel(); this.#anchor = p.o; const old = this.#page;
     if (other) this.relayout(); else { this.#settle(p.o); }
     this.#draw(); await document.fonts.ready; if (other) { this.#measure(); this.#settle(this.#anchor); }
     if (by === "jump" && !calm() && (other || old !== this.#page || this.#layout.scroll)) this.#body.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
@@ -139,16 +143,22 @@ export class Flow {
       const to = Math.max(0, Math.min(end, pos + way * (this.#span() - 60))); this.#host.scrollTo({ [this.#along() ? "top" : "left"]: !this.#along() ? -to : to, behavior: calm() ? "auto" : "smooth" }); return;
     }
     const to = this.#page + way; if (to < 0 || to >= this.#pages) return this.#cross(way);
-    if (!this.#host.style.borderBottom) this.#kept = { height: this.#host.clientHeight, window: `${innerWidth}x${innerHeight}` }; this.#page = to; this.#moveTo(to * this.#step()); this.#slide(way); const place = this.place(); this.#anchor = place.from.o; this.#events.onPlace(place, "user");
+    if (!this.#host.style.borderBottom) this.#kept = { height: this.#host.clientHeight, window: `${innerWidth}x${innerHeight}` }; const arrive = this.#leave(way); this.#page = to; this.#moveTo(to * this.#step()); arrive(); const place = this.place(); this.#anchor = place.from.o; this.#events.onPlace(place, "user");
   }
   async #cross(way: 1 | -1) {
-    const s = this.#section + way; if (s < 0 || s >= this.#count) return; if (!await this.#open(s)) return;
-    this.#anchor = way > 0 ? 0 : Math.max(1, this.#length); this.relayout(); this.#draw(); this.#slide(way); this.#events.onPlace(this.place(), "user");
+    const s = this.#section + way; if (s < 0 || s >= this.#count) return; const arrive = this.#leave(way); if (!await this.#open(s)) return;
+    this.#anchor = way > 0 ? 0 : Math.max(1, this.#length); this.relayout(); this.#draw(); arrive(); this.#events.onPlace(this.place(), "user");
   }
-  /** Moves the page, not the text in it: the browser would not scroll as far as the last page while its text is off its place. */
-  #slide(way: 1 | -1) {
-    this.#turning?.cancel(); if (calm()) return; const d = way * (this.#layout.vertical ? -1 : 1) * Math.min(56, this.#host.clientWidth * 0.12);
-    this.#turning = this.#host.animate([{ transform: `translateX(${d}px)`, opacity: 0.1 }, { transform: "none", opacity: 1 }], { duration: 190, easing: "cubic-bezier(.2,.7,.2,1)" });
+  /** The look of a page turn. Call it before the page changes, and what it returns once the new page is in place. A turn
+   *  still playing ends when another starts, when something else moves the page, and when the room for the page changes. */
+  #leave(way: 1 | -1): () => void {
+    const still = calm(), uncover = !still && this.#style === "decode" && !this.#layout.scroll ? decode(this.#host) : null;
+    return () => {
+      this.#turning?.cancel(); if (still) return; if (uncover) { this.#turning = uncover(); return; }
+      // Moves the page, not the text in it: the browser would not scroll as far as the last page while its text is off its place.
+      const d = way * (this.#layout.vertical ? -1 : 1) * Math.min(56, this.#host.clientWidth * 0.12);
+      this.#turning = this.#host.animate([{ transform: `translateX(${d}px)`, opacity: 0.1 }, { transform: "none", opacity: 1 }], { duration: 190, easing: "cubic-bezier(.2,.7,.2,1)" });
+    };
   }
   #onScroll = () => {
     if (!this.#layout.scroll) { const x = this.#page * this.#step(); if (!this.#quiet && Math.abs(this.#pos() - x) > 1) this.#moveTo(x); return; } // Selecting past the edge must not move the page.
