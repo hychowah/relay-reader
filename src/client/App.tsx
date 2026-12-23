@@ -6,7 +6,7 @@ import { Library } from "./library/Library.tsx";
 import { Notebook } from "./library/Notebook.tsx";
 import type { PdfPage } from "./pdf/PdfPage.tsx";
 import { Reader, type ReaderHandle } from "./reader/Reader.tsx";
-import { publish, setPresenter, tracked, type Context } from "./relay.ts";
+import { connectRelay, publish, setPresenter, tracked, type Context } from "./relay.ts";
 import { frames } from "./surface.ts";
 import { useServerEvents } from "./sync.ts";
 import { Icon } from "./ui.tsx";
@@ -41,7 +41,7 @@ export function App() {
     async open(v) { setOpen(null); remember("open", null); setView(v); load(); await settle(() => !state.current.open && state.current.view === v); await frames(); },
     async show(id, spans, explanation, signal) { const opened = await openBook(id); signal.throwIfAborted(); if (!opened || !reader.current) throw new Error("The book did not open."); await reader.current.show(spans, explanation, signal); await frames(); },
     target: () => state.current.open ? reader.current?.target() ?? null : root.current,
-  }); }, []);
+  }); connectRelay(); }, []); // Only now: Relay's helper asks for the context as soon as it arrives.
   if (open) return <Reader key={open.id} ref={reader} book={open} PdfPage={pdfPage} prefs={prefs} device={device} onPrefs={(p) => { const next = { ...prefs, ...p }; setPrefs(next); remember("prefs", next); api.setPrefs(p).catch(() => {}); }} onDevice={(p) => setDevice((d) => { const next = { ...d, ...p }; remember("look", next); return next; })} onClose={close} onChanged={publish} />;
   const tabs = (["library", "notebook"] as const).map((v) => ({ v, label: v === "library" ? "Library" : "Notebook", icon: v === "library" ? "books" as const : "note" as const }));
   return <div className="shell" ref={root}><header className="top"><nav className="tabs">{tabs.map((t) => <button type="button" key={t.v} className={`tab${view === t.v ? " on" : ""}`} aria-current={view === t.v ? "page" : undefined} onClick={() => setView(t.v)}>{t.label}</button>)}</nav><label className="field"><Icon name="search" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={view === "library" ? "Search titles, authors and text inside books" : "Search highlights and notes"} aria-label="Search" /></label><button type="button" className="btn solid add" onClick={() => { setView("library"); setAdding(true); }}><Icon name="plus" />Add books</button></header>

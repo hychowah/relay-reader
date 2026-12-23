@@ -63,4 +63,10 @@ test("a Relay recording tells what the user did and what failed, in fixed names 
   await p.route("**/progress", (r) => r.abort()); await f.locator("[aria-label='Back to the library']").click(); await f.locator(".book:not(:has(.fmt)) .open").first().click(); await f.locator(".bk p").first().waitFor(); await f.locator("[aria-label='Next page']").click(); await until("connection failed unreachable");
   for (const { version: _v, type: _t, token: _k, ...note } of await told()) { assert.deepEqual(Object.keys(note).filter((k) => !["name", "phase", "code"].includes(k)), []); assert.equal("code" in note, note.phase === "failed"); for (const v of Object.values(note)) assert.match(v, /^[a-z][a-z0-9._-]{0,63}$/); }
 });
+test("on a slow device Relay's helper may arrive before the app has started, and Relay is still told it is ready", async () => {
+  const c = await a.browser.newContext(DESK); // React starts and runs its effects through message ports; holding those back lets the helper win.
+  await c.addInitScript(() => { const post = MessagePort.prototype.postMessage as (this: MessagePort, m: unknown) => void; MessagePort.prototype.postMessage = function (m: unknown) { setTimeout(() => post.call(this, m), 300); }; });
+  const p = await c.newPage(); p.setDefaultTimeout(6000); p.on("pageerror", (e) => a.problems.push(e.message)); await p.goto(origin); await p.frameLocator("iframe").locator(".book").first().waitFor();
+  await p.waitForFunction("window.got.some((m) => m.type === 'relay.ready')"); assert.equal((await present(p, { viewId: "notebook" })).status, "applied"); await c.close();
+});
 test("nothing failed in the page", () => assert.deepEqual(a.problems, []));
