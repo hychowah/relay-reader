@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContextOptions, type Frame, type Page } from "playwright-core";
 import { createApp } from "../src/server/app.ts";
 import { Store } from "../src/server/store.ts";
 
@@ -20,7 +20,7 @@ export async function start(relayOrigins: string[] = []) {
   };
 }
 /** The first and last characters a book page shows, as offsets in its chapter, measured from the glyphs on the screen. The border under a page hides what is behind it. */
-export const shown = (p: Page) => p.evaluate(() => {
+export const shown = (p: Page | Frame) => p.evaluate(() => {
   const el = document.querySelector(".flow")!, f = el.getBoundingClientRect(), bottom = f.top + el.clientHeight, t = document.createTreeWalker(document.querySelector(".bk")!, NodeFilter.SHOW_TEXT); let at = 0, first = -1, last = -1;
   while (t.nextNode()) { const n = t.currentNode as Text; for (let i = 0; i < n.length; i++) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); if (b.width < 2 || b.height < 2 || b.left < f.left - 1 || b.right > f.right + 1 || b.top < f.top - 1 || b.bottom > bottom + 1) continue; if (first < 0) first = at + i; last = at + i; } at += n.length; }
   return { chapter: document.querySelector(".bk h2")!.textContent, first, last, length: at };

@@ -87,9 +87,15 @@ export class Flow {
     // Set, because the room may be a fraction wider or narrower than the whole pixels the turns count in, and the text would drift a little more each page.
     b.style.cssText = scroll ? "" : `width:${W}px;height:${H}px;column-width:${Math.floor(width * 100) / 100}px;column-gap:${gap}px;column-fill:auto;--pw:${this.#columns === 2 ? width : W}px;--ph:${H}px`;
     if (this.#section < 0) return;
+    this.#lamp?.element.remove(); // It is still where the old layout had it, and would count as pages; relighting draws it anew.
     this.#measure(); this.#settle(this.#anchor); this.#relight(); this.#events.onPlace(this.place(), "layout");
   }
-  #measure() { this.#pages = this.#layout.scroll ? 1 : Math.max(1, Math.round((this.#extentOfText() + this.#gap) / this.#step())); }
+  /** Counts the pages. Of a last spread with text only on the left, the empty right side is no content to scroll to, so
+   *  `--end` tells the styles where that spread ends. */
+  #measure() {
+    this.#pages = this.#layout.scroll ? 1 : Math.max(1, Math.round((this.#extentOfText() + this.#gap) / this.#step()));
+    this.#host.style.setProperty("--end", this.#columns === 2 ? `${this.#pages * this.#step() - this.#gap}px` : "");
+  }
   #extentOfText() { const down = this.#along(); const b = this.#body.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(this.#body); const c = r.getBoundingClientRect(); const far = down ? c.bottom - b.top : c.right - b.left; return Math.max(this.#span(), Math.ceil((far - 1) / this.#step()) * this.#step() - this.#gap); }
   /** The box of a character. One without a box, such as the break between two paragraphs, takes the next that has one, or
    *  at the chapter's end the last: places are searched for, so they must follow the order of the text. */

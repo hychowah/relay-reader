@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import type { FrameLocator, Page } from "playwright-core";
 import { targetId } from "../src/shared/text.ts";
 import { epub, paperPage, pdf } from "./fixtures.ts";
-import { DESK, PHONE, start } from "./harness.ts";
+import { DESK, PHONE, shown, start } from "./harness.ts";
 
 let a: Awaited<ReturnType<typeof start>>, parent: Server, origin = "", id = "", paper = "", hit: { s: number; o: number; e: number }; const EXPLAIN = "The cold layer never mixes, which is the point of the chapter.";
 before(async () => {
@@ -21,6 +21,11 @@ before(async () => {
 after(async () => { await a.stop(); parent.closeAllConnections(); parent.close(); });
 const enter = async (o = DESK): Promise<[Page, FrameLocator]> => { const p = await (await a.browser.newContext(o)).newPage(); p.setDefaultTimeout(6000); p.on("pageerror", (e) => a.problems.push(e.message)); await p.goto(origin); await p.waitForFunction("window.context"); return [p, p.frameLocator("iframe")]; };
 const present = (p: Page, intent: unknown) => p.evaluate((i) => (window as any).present(i), intent) as Promise<{ status: string; error?: string; context: { state: Record<string, any>; selection?: string } }>;
+
+test("no blank pages follow a passage the agent lit when the window grows", async () => {
+  const [p] = await enter({ viewport: { width: 1280, height: 450 } }), end = a.store.book(id).lengths[2]; assert.equal((await present(p, { viewId: "reader", state: { bookId: id }, targetIds: [targetId({ s: 2, o: end - 40, e: end - 5 })] })).status, "applied");
+  await p.setViewportSize({ width: 1280, height: 1000 }); await p.waitForTimeout(300); const book = p.frames()[1]; await book.focus(".flow"); await p.keyboard.press("ArrowRight"); await p.waitForTimeout(300); assert.ok((await shown(book)).last > end - 10, "the last page still shows the chapter's end"); await p.context().close();
+});
 
 for (const [name, device] of [["computer", DESK], ["phone", PHONE]] as const) test(`on a ${name} the agent opens a passage, lights it and explains it, and the reading page is kept`, async () => {
   a.store.setProgress(id, { s: 0, o: 300, at: Date.now(), device: "me", deviceName: "me" }); const [p, f] = await enter(device);

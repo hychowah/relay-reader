@@ -236,6 +236,7 @@ select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-rad
 
 /* The book's text. Its size, spacing and typeface are set on .flow. */
 .page { min-height: 0; } .flow { width: 100%; max-width: 1140px; height: 100%; overflow: hidden; outline: 0; position: relative; touch-action: pan-y pinch-zoom; }
+/* Room to scroll to the whole last spread. */ .flow:not(.scrolling)::after { content: ""; position: absolute; top: 0; left: calc(var(--end, 1px) - 1px); width: 1px; height: 1px; pointer-events: none; }
 .flow.scrolling { overflow-y: auto; max-width: 38em; touch-action: auto; } .flow.scrolling:has(> .vertical) { overflow: auto hidden; max-width: none; direction: rtl; } .flow.scrolling > .vertical { height: 100%; direction: ltr; }
 .bk { position: relative; color: var(--ink); text-align: justify; hyphens: auto; overflow-wrap: break-word; orphans: 2; widows: 2; } .flow:not(.scrolling) .bk { will-change: transform; } .flow.scrolling .bk { padding-bottom: 60px; }
 .bk p, .bk h1, .bk h2, .bk h3, .bk h4, .bk h5, .bk h6, .bk blockquote { margin: 0; } .bk p { text-indent: 1.4em; } .bk :is(h1, h2, h3, h4, h5, h6, hr) + p, .bk p:first-child, .bk blockquote p, .bk td p, .bk li p { text-indent: 0; } .bk :is(h1, h2, h3, h4, h5, h6) { margin: 1.1em 0 .6em; line-height: 1.25; text-align: left; hyphens: none; break-after: avoid; } .bk h1 { font-size: 1.6em; } .bk h2 { font-size: 1.35em; } .bk h3 { font-size: 1.15em; } .bk :is(h4, h5, h6) { font-size: 1em; }

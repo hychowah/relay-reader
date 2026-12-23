@@ -89,6 +89,17 @@ test("no page cuts the text at its edge, however far into a chapter, where the w
   await a.store.remove(long.id);
 });
 
+test("a last spread of one column starts on the left and leaves the right side empty, however it is reached", async () => {
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `Line ${i} of the pond, where the water stood still. `.repeat(4)), half = (await a.store.add(epub({ title: "Half", chapters: [{ title: "One", paragraphs: [...lines(17), '<span id="end">The last words.</span>'] }, { title: "Two", paragraphs: ['<a href="c0.xhtml#end">Back to the end</a>'] }] }), "half.epub")).id;
+  const p = await a.open(); a.store.setProgress(half, { s: 0, o: a.store.book(half).lengths[0] - 30, at: Date.now(), device: "t", deviceName: "t" }); await p.click(".book:has-text('Half') .open"); await p.waitForSelector(".bk p"); await p.click("[aria-label=Dismiss]"); await p.waitForTimeout(300);
+  const edges = () => p.evaluate(() => { const f = document.querySelector(".flow")!.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(document.querySelector(".bk")!); const seen = [...r.getClientRects()].filter((b) => b.width > 2 && b.right > f.left + 2 && b.left < f.right - 2); return [Math.round(Math.min(...seen.map((b) => b.left)) - f.left), Math.max(...seen.map((b) => b.right)) < f.left + f.width / 2]; });
+  const press = async (key: string) => { await p.keyboard.press(key); await p.waitForTimeout(300); }; const last = await shown(p); await press("ArrowLeft"); const before = await shown(p); assert.ok(last.first > before.last && last.first <= before.last + 3, `saved place: ${before.last}, then ${last.first}`);
+  for (const [way, go] of [["turning on", () => press("ArrowRight")], ["turning back", async () => { await press("ArrowRight"); await press("ArrowLeft"); }], ["another window size and back", async () => { await p.setViewportSize({ width: 1000, height: 700 }); await p.waitForTimeout(200); await p.setViewportSize(DESK.viewport!); await p.waitForTimeout(300); }], ["a link", async () => { await press("ArrowRight"); await p.click("text=Back to the end"); await p.waitForSelector(".away"); await p.waitForTimeout(300); }]] as const) {
+    await go(); assert.deepEqual(await edges(), [0, true], `${way}: from the left edge, and nothing on the right`); if (way !== "a link") assert.equal((await shown(p)).first, last.first, way); // The way-back bar makes the page shorter.
+  }
+  await p.close(); await a.store.remove(half);
+});
+
 test("a highlight stays on its words, and the page on its place, through every size and layout", async () => {
   const p = await a.open(); await openBook(p); await p.click("[aria-label^='Contents']"); await p.click(".toc button:has-text('Noon')"); await p.waitForTimeout(300);
   await p.click("[aria-label='Contents, bookmarks and search']"); await p.keyboard.press("ArrowRight"); await p.waitForTimeout(250);
