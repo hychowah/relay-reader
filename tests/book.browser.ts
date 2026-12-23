@@ -36,22 +36,26 @@ test("on a phone the selection tools are one row, and keep clear of the end that
     const line = await selectLines(p, from, to, back); await p.waitForTimeout(320); const bar = (await p.locator(".selbar").boundingBox())!;
     assert.ok(bar.height <= 64 && bar.width <= 360, `one row: ${bar.width}x${bar.height}`); assert.ok(bar.y >= line.bottom || bar.y + bar.height <= line.top, `lines ${from} to ${to}${back ? ", backwards" : ""}: tools at ${bar.y}, line at ${line.top}`);
   }
+  await p.close(); // The last selection rests at the page's end, which would turn the page during the next test.
 });
 
-test("a selection carried over pages ends where the user taps, and is saved as one highlight", async () => {
-  const p = await a.open(PHONE); await openBook(p); await selectLines(p, -1, -1); const next = p.locator(".selbar button:has-text('Next page')"), before = a.store.marks(id).length, turned: number[] = [];
-  for (let i = 0; i < 2; i++) { await next.click(); await p.waitForTimeout(400); turned.push(a.store.book(id).progress!.o); assert.ok((await p.locator(".selbar").boundingBox())!.height <= 48, "the new page is not covered"); }
-  const target = await p.evaluate(() => { const f = document.querySelector(".flow")!.getBoundingClientRect(), t = document.createTreeWalker(document.querySelector(".bk")!, NodeFilter.SHOW_TEXT); while (t.nextNode()) { const n = t.currentNode as Text, i = n.data.indexOf("chapter runs"); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 3); const b = r.getBoundingClientRect(); if (b.left >= f.left && b.right <= f.right) return { x: b.left + b.width / 2, y: b.top + b.height / 2, text: n.data.slice(0, i + 7) }; } throw new Error("not on this page"); });
-  await p.touchscreen.tap(target.x, target.y); await p.waitForTimeout(100); await p.click(".selbar [aria-label='Highlight orange']"); await p.waitForTimeout(400);
-  const marks = a.store.marks(id), m = marks.find((x) => x.color === "orange")!; assert.equal(marks.length, before + 1); assert.ok(m.o < turned[0] && turned[0] < turned[1] && turned[1] < m.e, `it covers the whole page between: ${[m.o, ...turned, m.e]}`);
-  assert.ok(m.quote.endsWith(target.text), `the whole word is taken: ${m.quote.slice(-40)}`); assert.equal(m.quote, a.store.quote(id, m.s, m.o, m.e).trim()); a.store.removeMark(m.id);
-  await selectLines(p, 0, 0); await next.click(); await p.click(".selbar >> text=Cancel"); await p.waitForTimeout(300); assert.equal(await p.locator(".selbar").count(), 0); assert.equal(await p.evaluate(() => CSS.highlights.has("carried")), false);
+/** Where a character of the page shown is, counted from the page's first, or its last with -1. */
+const charAt = (p: Page, at: number) => p.evaluate((at) => { const f = document.querySelector(".flow")!.getBoundingClientRect(), t = document.createTreeWalker(document.querySelector(".bk")!, NodeFilter.SHOW_TEXT), seen: { x: number; right: number; y: number }[] = []; while (t.nextNode()) for (let i = 0, n = t.currentNode as Text; i < n.length; i++) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); if (b.width > 2 && b.left >= f.left - 1 && b.right <= f.right + 1) seen.push({ x: b.left + 1, right: b.right, y: b.top + b.height / 2 }); } return seen.at(at)!; }, at);
+for (const [name, device, past] of [["computer", DESK, 0], ["phone, and dragged below the page", PHONE, 70]] as const) test(`a selection held at the end of the page turns it and goes on, and is saved as one highlight: ${name}`, async () => {
+  a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(device); await openBook(p); await p.click("[aria-label=Dismiss]"); await p.waitForTimeout(200); const read = () => a.store.book(id).progress!.o;
+  const from = await charAt(p, -300), end = await charAt(p, -1), before = a.store.marks(id).length; await p.mouse.move(from.x, from.y); await p.mouse.down();
+  await p.mouse.move(end.right - 120, end.y, { steps: 4 }); await p.waitForTimeout(1000); assert.equal(read(), 0, "resting before the page's end does not turn it");
+  await p.mouse.move(end.right + 8, end.y + past, { steps: 4 }); await p.waitForTimeout(1100); const second = read(); assert.ok(second > 0, "the page turned"); await p.mouse.move(end.right + 6, end.y + past); await p.waitForTimeout(1000); assert.equal(read(), second, "it turns once, not on and on");
+  const to = await charAt(p, 200); await p.mouse.move(to.x, to.y, { steps: 6 }); await p.mouse.up(); await p.click(".selbar [aria-label='Highlight orange']"); await p.waitForTimeout(400);
+  const marks = a.store.marks(id), m = marks.find((x) => x.color === "orange")!; assert.equal(marks.length, before + 1); assert.ok(m.o < second - 250 && m.e > second + 150 && m.e < second + 250, `from the first page into the second: ${[m.o, second, m.e]}`); const words = (s: string) => s.replace(/\s/g, ""); assert.equal(words(m.quote), words(a.store.quote(id, m.s, m.o, m.e))); a.store.removeMark(m.id); await p.close();
 });
 
-test("a selection goes no further than its chapter", async () => {
-  a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(); await openBook(p); await p.click("[aria-label=Dismiss]"); await p.waitForTimeout(200); await selectLines(p, 0, 0); const next = p.locator(".selbar >> text=Next page");
-  await next.click(); for (let i = 0; i < 20 && await next.count(); i++) { await next.click(); await p.waitForTimeout(250); }
-  assert.equal(await p.locator(".selbar").count(), 1, "on the chapter's last page only the way on is missing"); await p.keyboard.press("ArrowRight"); await p.waitForSelector("text=By noon"); await p.waitForTimeout(100); assert.equal(await p.locator(".selbar").count(), 0, "another chapter ends it");
+test("a finished selection, and one on the chapter's last page, does not turn the page", async () => {
+  a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(); await openBook(p); await p.click("[aria-label=Dismiss]"); await p.waitForTimeout(200); const page = () => p.evaluate(() => [document.querySelector(".bk h2")!.textContent, document.querySelector(".flow")!.scrollLeft]);
+  const drag = async () => { const from = await charAt(p, -100), end = await charAt(p, -1); await p.mouse.move(from.x, from.y); await p.mouse.down(); await p.mouse.move(end.right + 8, end.y, { steps: 4 }); }; const first = await page();
+  await drag(); await p.mouse.up(); await p.waitForTimeout(1000); assert.deepEqual(await page(), first, "the button was let go"); await p.keyboard.press("Escape");
+  const onLast = () => p.evaluate(() => { const f = document.querySelector(".flow")!; return f.scrollLeft + f.clientWidth * 1.5 > f.scrollWidth; }); for (let i = 0; i < 20 && !await onLast(); i++) { await p.keyboard.press("ArrowRight"); await p.waitForTimeout(200); }
+  const last = await page(); assert.notDeepEqual(last, first); await drag(); await p.waitForTimeout(1000); assert.deepEqual(await page(), last, "a highlight cannot go into the next chapter"); await p.mouse.up();
 });
 
 test("a highlight stays on its words, and the page on its place, through every size and layout", async () => {

@@ -26,7 +26,7 @@ Changing either rule moves saved highlights; it needs a new import of the librar
 | `src/client/surface.ts` | What the reader needs from a page of either kind, and the agent's light |
 | `src/client/gestures.ts` | Swipes, for both kinds of page |
 | `src/client/selecting.ts` | What the user selects with the browser's own selection, and which end moved, for both kinds of page |
-| `src/client/book/` | The book page: layout, turning, highlights, and a selection carried over pages |
+| `src/client/book/` | The book page: layout, turning, highlights, and turning the page under a held selection |
 | `src/client/pdf/` | The PDF page; `columns.ts` finds the reading order |
 | `src/client/reader/` | The reader around a page: bars, panels, selection tools, the way back |
 | `src/client/library/` | Library and notebook |
@@ -75,8 +75,9 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   until "Read from here". A link, search hit or chapter counts once the user reads on from it.
 - **Two devices.** The latest page read wins. A device in use is offered the newer page, never moved.
   A note changed on two devices keeps both texts.
-- **A selection carried over a page** is text offsets held by `book/selection.ts`; the browser holds every other one, and its
-  handles need both ends on the screen. The reader gets the same `Selected` from both.
+- **Selecting over pages** is the browser's own selection throughout: its drag survives the page turning under it, on a computer
+  and with Android's handles. Never set the selection from code during a drag. Android does not tell the page when a finger
+  leaves a handle, so the page turns only when the end rests at the very end of the page.
 - **No connection.** An open book is fetched in full, so it stays readable; changes wait in the browser's
   storage. Opening a book without a connection is not supported.
 - **The first load is small,** for a phone on a slow link: the server compresses what it sends, and `App.tsx` fetches

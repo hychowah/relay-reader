@@ -4,12 +4,7 @@ import type { Area, Color, Mark, Position, Span } from "../shared/types.ts";
 
 /** The end of a selection that moved last, and the visible line nearest to it, in window pixels. */
 export interface MovedEnd { side: "start" | "end"; rect: DOMRect }
-export interface Selected { span: Span; quote: string; area: Area | null; /** The tools keep clear of this. Null when none of the selection is on the page shown. */ at: MovedEnd | null;
-  /** Takes the selection to the end of this page and turns to the next. Missing where it cannot go on. */
-  carryOn?(): void;
-  /** It has been carried over a page: a tap now sets where it ends. */
-  carried?: boolean;
-}
+export interface Selected { span: Span; quote: string; area: Area | null; /** The tools keep clear of this. Null when none of the selection is on the page shown. */ at: MovedEnd | null }
 export interface Place { from: Position; to: Position; label?: string }
 export interface SurfaceEvents {
   onPlace(place: Place, by: "user" | "jump" | "layout"): void;

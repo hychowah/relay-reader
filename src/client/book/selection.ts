@@ -1,36 +1,24 @@
-// What is selected in the open chapter. The browser holds a selection made on one page. Once it is carried over a page it
-// is held here as text offsets, because the phone's own handles need both ends on the screen.
-import { endOnScreen, selections } from "../selecting.ts";
-import type { MovedEnd, Selected } from "../surface.ts";
+// The user's selection in the open chapter, and turning the page under it.
+import { movedSide, selections } from "../selecting.ts";
+import type { Selected } from "../surface.ts";
 import type { Flow } from "./flow.ts";
 
-/** The rest of a word written with letters. A Chinese or Japanese character stands by itself. */
-const WORD = /^(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])[\p{L}\p{N}\p{M}]|(?<=\p{L})['’-](?=\p{L}))+/u;
-
-export class BookSelection {
-  readonly #host: HTMLElement; readonly #flow: Flow; readonly #report: (s: Selected | null) => void; readonly #stop: () => void; #carried: { s: number; o: number; e: number } | null = null;
-  constructor(host: HTMLElement, flow: Flow, report: (s: Selected | null) => void) {
-    this.#host = host; this.#flow = flow; this.#report = report;
-    this.#stop = selections(host, (sel) => {
-      if (this.#carried) return; const o = sel && flow.offset(sel.range.startContainer, sel.range.startOffset), e = sel && flow.offset(sel.range.endContainer, sel.range.endOffset), quote = getSelection()!.toString().trim();
-      report(!sel || o === null || e === null || e <= o || !quote ? null : this.#selected(o, e, quote, sel.at));
-    });
-  }
-  destroy() { this.#stop(); this.#drop(); }
-  clear() { getSelection()?.removeAllRanges(); this.#drop(); }
-  /** Sets the end of a carried selection. False when none is carried, so the tap means what it always does. */
-  tap(x: number, y: number): boolean {
-    const c = this.#carried; if (!c) return false; let e = this.#flow.endAt(x, y); if (e === null || e <= c.o) return true;
-    e += Math.max(0, (WORD.exec(this.#flow.text(e - 1, e + 60))?.[0].length ?? 0) - 1); c.e = e; this.#show(); return true;
-  }
-  /** Call whenever the page has moved or been laid out again. A carried selection ends with its chapter. */
-  placed() { if (!this.#carried) return; if (this.#carried.s === this.#flow.section) this.#show(); else { this.#drop(); this.#report(null); } }
-
-  #selected(o: number, e: number, quote: string, at: MovedEnd | null): Selected { return { span: { s: this.#flow.section, o, e }, quote, area: null, at, carried: !!this.#carried, ...(this.#flow.pageFollows ? { carryOn: () => this.#carryOn(o, e) } : {}) }; }
-  #carryOn(o: number, e: number) {
-    this.#carried = { s: this.#flow.section, o, e: Math.max(e, this.#flow.place().to.o) }; getSelection()?.removeAllRanges(); this.#flow.body.classList.add("carrying");
-    if (this.#flow.pageFollows) void this.#flow.turn(1); else this.#show();
-  }
-  #show() { const { o, e } = this.#carried!, range = this.#flow.range(o, e)!; if (CSS.highlights) { const drawn = new Highlight(range); drawn.priority = 1; CSS.highlights.set("carried", drawn); } this.#report(this.#selected(o, e, this.#flow.text(o, e).trim(), endOnScreen(range, "end", this.#host))); }
-  #drop() { this.#carried = null; CSS.highlights?.delete("carried"); this.#flow.body.classList.remove("carrying"); }
+/** How long the end of a selection is held at the end of the page before the page turns. */
+const HOLD = 700;
+/** Reports the selection in the open chapter. Held at the end of the page, it goes on: the page turns and the browser's
+ *  own drag continues there. Returns a function that stops it. */
+export function bookSelection(host: HTMLElement, flow: Flow, report: (s: Selected | null) => void): () => void {
+  const deaf = selections(host, (sel) => {
+    const o = sel && flow.offset(sel.range.startContainer, sel.range.startOffset), e = sel && flow.offset(sel.range.endContainer, sel.range.endOffset), quote = getSelection()!.toString().trim();
+    report(!sel || o === null || e === null || e <= o || !quote ? null : { span: { s: flow.section, o, e }, quote, area: null, at: sel.at });
+  });
+  // One turn for each time the end arrives, so a finger still resting there does not run through the book. Dragging the
+  // phone's handles sends no pointer events, so lifting the finger there cannot be seen: a selection left at the end of the
+  // page turns it once. A mouse button let go stops the wait.
+  let timer = 0, turned = false;
+  const atEnd = () => { const s = getSelection(); if (!s?.rangeCount || s.isCollapsed) return false; const r = s.getRangeAt(0); if (movedSide(s, r) === "start") return false; const e = flow.offset(r.endContainer, r.endOffset); return e !== null && flow.pageEndsAt(e); };
+  const moved = () => { clearTimeout(timer); if (!atEnd()) turned = false; else if (!turned) timer = window.setTimeout(() => { if (atEnd()) { turned = true; void flow.turn(1); } }, HOLD); };
+  const lift = () => clearTimeout(timer);
+  document.addEventListener("selectionchange", moved); window.addEventListener("pointerup", lift);
+  return () => { deaf(); clearTimeout(timer); document.removeEventListener("selectionchange", moved); window.removeEventListener("pointerup", lift); };
 }
