@@ -78,6 +78,17 @@ test("two quick turns while a bar shows move two pages", async () => {
   for (const [x, y] of [[one, two], [two, three]]) assert.ok(y.first > x.last && y.first <= x.last + 3, `${x.last}, then ${y.first}`); assert.ok(Math.abs(saved - three.first) <= 1, `saved ${saved}, shown from ${three.first}`); await p.close();
 });
 
+test("no page cuts the text at its edge, however far into a chapter, where the width is no whole number", async () => {
+  const long = await a.store.add(epub({ title: "Long", chapters: [{ title: "One", paragraphs: Array.from({ length: 90 }, (_, i) => `Line ${i} of the pond, where the water stood still. `.repeat(8)) }] }), "long.epub");
+  for (const [name, device] of [["phone", PHONE], ["computer, two columns", DESK]] as const) for (const part of [0.43, 0.57]) {
+    const p = await a.open(device); await p.addStyleTag({ content: `.flow { max-width: ${device === PHONE ? 340 + part : 1000 + part}px !important; }` }); await p.click(".book:has-text('Long') .open"); await p.waitForSelector(".bk p"); await p.waitForTimeout(250);
+    for (let i = 0; i < 12; i++) { await p.keyboard.press("ArrowRight"); await p.waitForTimeout(40); } await p.waitForTimeout(250);
+    const { page, off } = await p.evaluate(() => { const el = document.querySelector(".flow")!, f = el.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(document.querySelector(".bk")!); const left = Math.min(...[...r.getClientRects()].map((b) => b.left).filter((x) => x > f.left - 30 && x < f.right)); return { page: Math.round(el.scrollLeft / el.clientWidth), off: left - f.left }; });
+    assert.ok(page >= 10, `${name}: far into the chapter, ${page}`); assert.ok(Math.abs(off) < 1, `${name}, ${part}: the text stands ${off}px off its place`); await p.close();
+  }
+  await a.store.remove(long.id);
+});
+
 test("a highlight stays on its words, and the page on its place, through every size and layout", async () => {
   const p = await a.open(); await openBook(p); await p.click("[aria-label^='Contents']"); await p.click(".toc button:has-text('Noon')"); await p.waitForTimeout(300);
   await p.click("[aria-label='Contents, bookmarks and search']"); await p.keyboard.press("ArrowRight"); await p.waitForTimeout(250);

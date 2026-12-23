@@ -84,7 +84,8 @@ export class Flow {
     h.classList.toggle("scrolling", scroll); b.classList.toggle("vertical", vertical);
     this.#columns = !scroll && !vertical && W >= 820 ? 2 : 1;
     const width = this.#columns === 2 ? (W - gap) / 2 : vertical ? H : W;
-    b.style.cssText = scroll ? "" : `${vertical ? `width:${W}px;height:${H}px` : `height:${H}px`};column-width:${Math.floor(width * 100) / 100}px;column-gap:${gap}px;column-fill:auto;--pw:${this.#columns === 2 ? width : W}px;--ph:${H}px`;
+    // Set, because the room may be a fraction wider or narrower than the whole pixels the turns count in, and the text would drift a little more each page.
+    b.style.cssText = scroll ? "" : `width:${W}px;height:${H}px;column-width:${Math.floor(width * 100) / 100}px;column-gap:${gap}px;column-fill:auto;--pw:${this.#columns === 2 ? width : W}px;--ph:${H}px`;
     if (this.#section < 0) return;
     this.#measure(); this.#settle(this.#anchor); this.#relight(); this.#events.onPlace(this.place(), "layout");
   }
