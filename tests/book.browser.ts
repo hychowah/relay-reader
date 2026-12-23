@@ -102,6 +102,22 @@ test("a decode turn starts from the page as it was, with its highlights and its 
   const after = await blocks(), most = before.reduce((m, v, i) => Math.max(m, Math.abs(v - after[i])), 0); assert.ok(most < 40, `a block differs by ${most}`); await p.close(); await a.store.remove(book);
 });
 
+test("the page turns and its place is saved whatever goes wrong in the decode turn", async () => {
+  // A browser lets no page read back a canvas on which such a picture was drawn.
+  const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60"><foreignObject width="100" height="60"><p xmlns="http://www.w3.org/1999/xhtml">x</p></foreignObject></svg>', book = (await a.store.add(epub({ title: "Faulty", chapters: [{ title: "One", paragraphs: ['<img src="../p.svg" alt=""/>', ...Array.from({ length: 60 }, (_, i) => `Line ${i} of the pond, where the water stood still. `.repeat(4))] }], extra: { "O/p.svg": picture } }), "faulty.epub")).id;
+  const p = await a.open(); await p.evaluate(() => localStorage.setItem("reader.look", JSON.stringify({ turn: "decode" }))); await p.reload(); await p.click(".book:has-text('Faulty') .open"); await p.waitForFunction(() => document.querySelector<HTMLImageElement>(".bk img")?.naturalWidth); await p.waitForTimeout(250); let before = await shown(p);
+  for (const fault of ["a picture that cannot be read", "an error at the start", "an error on the way"]) {
+    const covers = await p.evaluate(async (fault) => {
+      const canvas = HTMLCanvasElement.prototype, pen = CanvasRenderingContext2D.prototype, { getContext } = canvas, { drawImage } = pen, fail = () => { throw new Error("test"); };
+      if (fault === "an error at the start") canvas.getContext = fail; document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); const covered = document.querySelectorAll(".decode").length; if (fault === "an error on the way") pen.drawImage = fail;
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); canvas.getContext = getContext; pen.drawImage = drawImage; return [covered, document.querySelectorAll(".decode").length];
+    }, fault);
+    assert.deepEqual(covers, [fault === "an error on the way" ? 1 : 0, 0], `${fault}: no cover stays`); await p.waitForTimeout(700); const now = await shown(p), saved = a.store.book(book).progress?.o ?? 0;
+    assert.ok(now.first > before.last && now.first <= before.last + 3, `${fault}: ${before.last}, then ${now.first}`); assert.ok(Math.abs(saved - now.first) <= 1, `${fault}: saved ${saved}, shown from ${now.first}`); before = now;
+  }
+  await p.close(); await a.store.remove(book);
+});
+
 test("a second decode turn takes over from the first, and with less motion there is none", async () => {
   a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(); await p.evaluate(() => localStorage.setItem("reader.look", JSON.stringify({ turn: "decode" }))); await p.reload(); await openBook(p); const step = () => p.evaluate(() => document.querySelector(".flow")!.scrollLeft);
   const turn = (n: number) => p.evaluate(async (n) => { for (let i = 0; i < n; i++) document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); await Promise.resolve(); return document.querySelectorAll(".decode").length; }, n);

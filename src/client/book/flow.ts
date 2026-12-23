@@ -150,11 +150,14 @@ export class Flow {
     this.#anchor = way > 0 ? 0 : Math.max(1, this.#length); this.relayout(); this.#draw(); arrive(); this.#events.onPlace(this.place(), "user");
   }
   /** The look of a page turn. Call it before the page changes, and what it returns once the new page is in place. A turn
-   *  still playing ends when another starts, when something else moves the page, and when the room for the page changes. */
+   *  still playing ends when another starts, when something else moves the page, and when the room for the page changes.
+   *  The page must turn and its place be saved whatever a book holds, so where decode cannot start, the page slides,
+   *  and where it fails on the way, its cover goes. */
   #leave(way: 1 | -1): () => void {
-    const still = calm(), uncover = !still && this.#style === "decode" && !this.#layout.scroll ? decode(this.#host) : null;
+    const attempt = <T>(f: () => T) => { try { return f(); } catch (e) { console.warn("The page turn's effect failed.", e); return null; } };
+    const still = calm(), uncover = !still && this.#style === "decode" && !this.#layout.scroll ? attempt(() => decode(this.#host)) : null;
     return () => {
-      this.#turning?.cancel(); if (still) return; if (uncover) { this.#turning = uncover(); return; }
+      this.#turning?.cancel(); if (still) return; this.#turning = uncover && attempt(uncover); if (this.#turning) return;
       // Moves the page, not the text in it: the browser would not scroll as far as the last page while its text is off its place.
       const d = way * (this.#layout.vertical ? -1 : 1) * Math.min(56, this.#host.clientWidth * 0.12);
       this.#turning = this.#host.animate([{ transform: `translateX(${d}px)`, opacity: 0.1 }, { transform: "none", opacity: 1 }], { duration: 190, easing: "cubic-bezier(.2,.7,.2,1)" });

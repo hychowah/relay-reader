@@ -27,8 +27,8 @@ export function decode(host: HTMLElement): () => Animation {
         pen.fillRect(0, 0, W, H); pen.drawImage(s.canvas, 0, 0, s.w, s.h); pen.restore();
       });
     };
-    paint(0); host.append(cover); const clock = cover.animate(null, { duration: SPREAD + (stages.length - 1) * STAGE });
-    const frame = () => { if (!cover.isConnected) return; paint(Number(clock.currentTime)); requestAnimationFrame(frame); }; requestAnimationFrame(frame);
+    paint(0); const clock = cover.animate(null, { duration: SPREAD + (stages.length - 1) * STAGE }); host.append(cover); // Last, so that an error leaves no cover behind.
+    const frame = () => { if (!cover.isConnected) return; try { paint(Number(clock.currentTime)); requestAnimationFrame(frame); } catch (e) { console.warn("The page turn's effect failed.", e); clock.cancel(); } }; requestAnimationFrame(frame);
     const uncover = () => cover.remove(); clock.finished.then(uncover, uncover); return clock;
   };
 }
