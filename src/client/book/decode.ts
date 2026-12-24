@@ -1,5 +1,5 @@
 // The "Decode" page turn: a canvas over the page plays the change, and the page under it has already turned.
-const SPREAD = 235, STAGE = 35; // Milliseconds: for the wave to cross the page, and each of the four stages a letter goes through behind it.
+const SPREAD = 312, STAGE = 47; // Milliseconds: for the wave to cross the page, and each of the four stages a letter goes through behind it.
 const FINE = 1 / 9, COARSE = 1 / 5; // The sides of the squares, as parts of the text size.
 
 /** A drawing of a page, or of its squares, and the size it has on the page. */
