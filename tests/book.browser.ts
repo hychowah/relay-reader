@@ -141,7 +141,7 @@ test("a second decode turn takes over from the first, and with less motion there
 test("a decode turn runs into the next chapter, and ends when a link or a new window size moves the page", async () => {
   a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(); await p.evaluate(() => localStorage.setItem("reader.look", JSON.stringify({ turn: "decode" }))); await p.reload(); await openBook(p); await p.click('[aria-label="Dismiss"]');
   /** Turns the page and holds the effect, so it cannot end by itself. */
-  const hold = async (key: string) => { await p.keyboard.press(key); await p.waitForTimeout(100); await p.evaluate(() => document.querySelector(".decode")!.getAnimations()[0].pause()); };
+  const hold = async (key: string) => { await p.keyboard.press(key); await p.waitForFunction(() => { const clock = document.querySelector(".decode")?.getAnimations()[0]; if (clock?.playState !== "running") return false; clock.pause(); return true; }); };
   await hold("ArrowRight"); await hold("ArrowLeft");
   await p.evaluate(() => { const w = window as unknown as { bar: boolean }; new MutationObserver((_, o) => { if (!document.querySelector(".decode")) { w.bar = !!document.querySelector(".away"); o.disconnect(); } }).observe(document.querySelector(".flow")!, { childList: true }); });
   await p.click("text=see the deep part"); await p.waitForSelector(".away"); assert.equal(await p.locator(".decode").count(), 0); assert.equal(await p.evaluate(() => (window as unknown as { bar: boolean }).bar), false, "it ends with the jump, before the way-back bar takes room");
