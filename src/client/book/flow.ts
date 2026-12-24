@@ -155,11 +155,12 @@ export class Flow {
    *  and where it fails on the way, its cover goes. */
   #leave(way: 1 | -1): () => void {
     const attempt = <T>(f: () => T) => { try { return f(); } catch (e) { console.warn("The page turn's effect failed.", e); return null; } };
-    const still = calm(), uncover = !still && this.#style === "decode" && !this.#layout.scroll ? attempt(() => decode(this.#host)) : null;
+    const side = this.#layout.vertical ? -way : way; // Of the page where the next one comes from: 1 is the right. Text that runs down is read from the right, so its next page comes from the left.
+    const still = calm(), uncover = !still && this.#style === "decode" && !this.#layout.scroll ? attempt(() => decode(this.#host, side > 0 ? "right" : "left")) : null;
     return () => {
       this.#turning?.cancel(); if (still) return; this.#turning = uncover && attempt(uncover); if (this.#turning) return;
       // Moves the page, not the text in it: the browser would not scroll as far as the last page while its text is off its place.
-      const d = way * (this.#layout.vertical ? -1 : 1) * Math.min(56, this.#host.clientWidth * 0.12);
+      const d = side * Math.min(56, this.#host.clientWidth * 0.12);
       this.#turning = this.#host.animate([{ transform: `translateX(${d}px)`, opacity: 0.1 }, { transform: "none", opacity: 1 }], { duration: 190, easing: "cubic-bezier(.2,.7,.2,1)" });
     };
   }

@@ -6,11 +6,11 @@ const FINE = 1 / 9, COARSE = 1 / 5; // The sides of the squares, as parts of the
 interface Sheet { canvas: HTMLCanvasElement; w: number; h: number }
 interface Glyph { char: string; of: Element; x: number; y: number; w: number; h: number }
 
-/** The page turn where words break into pixels and settle as the next page's words, in a wave from the top left to the
- *  bottom right. Call it before the page changes, and what it returns once the new page is in place.
+/** The page turn where words break into pixels and settle as the next page's words, in a wave that starts at the side the
+ *  next page comes from. Call it before the page changes, and what it returns once the new page is in place.
  *  It covers the page and never touches its text, so places, highlights and a selection being dragged are not affected.
  *  Cancelling the animation uncovers the page at once. */
-export function decode(host: HTMLElement): () => Animation {
+export function decode(host: HTMLElement, from: "left" | "right"): () => Animation {
   const text = parseFloat(getComputedStyle(host).fontSize), old = picture(host, devicePixelRatio);
   return () => {
     const next = picture(host, 1) /* Only ever shown in squares. */, W = next.w, H = next.h, paper = getComputedStyle(host).getPropertyValue("--page");
@@ -21,9 +21,9 @@ export function decode(host: HTMLElement): () => Animation {
     const paint = (ms: number) => {
       pen.clearRect(0, 0, W, H);
       stages.forEach((s, i) => {
-        // On the wave's way, 0 is the top left corner and 1 the bottom right. Each stage lies a little over the next, or a seam shows.
-        const from = (ms - (stages.length - 1 - i) * STAGE) / SPREAD, to = i < stages.length - 1 ? from + STAGE / SPREAD + 0.01 : 2; if (from >= 1 || to <= 0) return;
-        pen.save(); pen.beginPath(); for (const [x, y] of [[2 * from + 1, -1], [2 * to + 1, -1], [-1, 2 * to + 1], [-1, 2 * from + 1]]) pen.lineTo(x * W, y * H); pen.clip();
+        // Parts of the wave's way over the page: 0 where it starts, 1 where it ends. Each stage lies a little over the next, or a seam shows.
+        const start = (ms - (stages.length - 1 - i) * STAGE) / SPREAD, end = i < stages.length - 1 ? start + STAGE / SPREAD + 0.01 : 2; if (start >= 1 || end <= 0) return;
+        pen.save(); pen.beginPath(); pen.rect((from === "left" ? start : 1 - end) * W, 0, (end - start) * W, H); pen.clip();
         pen.fillRect(0, 0, W, H); pen.drawImage(s.canvas, 0, 0, s.w, s.h); pen.restore();
       });
     };
