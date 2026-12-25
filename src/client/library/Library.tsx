@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BookSummary, Position } from "../../shared/types.ts";
+import type { BookSummary, Target } from "../../shared/types.ts";
 import { api, type LibraryHit } from "../api.ts";
 import { tracked } from "../relay.ts";
 import { Dialog, Icon, Panel, ago } from "../ui.tsx";
@@ -12,7 +12,7 @@ export function Cover({ book, big }: { book: BookSummary; big?: boolean }) {
 const progress = (b: BookSummary) => b.finished ? "Finished" : b.state === "new" ? "Not started" : `${Math.max(1, Math.round(b.fraction * 100))}%`;
 interface Upload { key: number; name: string; at: number; done?: string; error?: string }
 type Filter = "all" | "reading" | "new" | "done"; type Sort = "read" | "added" | "title" | "author";
-interface Props { books: BookSummary[] | null; error: string; query: string; adding: boolean; onAdding(v: boolean): void; onOpen(id: string, at?: Position & { e?: number }): void; onChanged(): void }
+interface Props { books: BookSummary[] | null; error: string; query: string; adding: boolean; onAdding(v: boolean): void; onOpen(id: string, at?: Target): void; onChanged(): void }
 
 export function Library({ books, error, query, adding, onAdding, onOpen, onChanged }: Props) {
   const [filter, setFilter] = useState<Filter>("all"), [sort, setSort] = useState<Sort>("read"), [group, setGroup] = useState(""), [menu, setMenu] = useState<string | null>(null), [dialog, setDialog] = useState<{ kind: "edit" | "group" | "delete"; book: BookSummary } | null>(null), [ups, setUps] = useState<Upload[]>([]), [over, setOver] = useState(false), [found, setFound] = useState<LibraryHit[]>([]), pick = useRef<HTMLInputElement>(null), [problem, setProblem] = useState("");

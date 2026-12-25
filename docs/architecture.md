@@ -14,11 +14,15 @@ in `src/shared/types.ts`). Highlights, the reading place, search hits, links and
 
 Changing either rule moves saved highlights; it needs a new import of the library.
 
+A part of a PDF page that is no run of words, such as a table or a boxed figure, is a section and a box in points
+instead (`"12@86,51,213,43"`; `Target` in `types.ts`).
+
 ## Where code lives
 
 | Path | Holds |
 | --- | --- |
 | `src/shared/` | Types, positions, page numbers, search folding |
+| `src/server/pdf.ts` | pdf.js on the server: a page's text with its boxes, contents, and pictures of pages |
 | `src/server/import/` | One file for each format, and `clean.ts`, the only place that decides which markup is safe |
 | `src/server/store.ts` | SQLite and the book files; the rules for the latest page and for notes changed twice |
 | `src/server/app.ts` | The page's API, live events and safety headers |
@@ -71,6 +75,9 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
 
 ## Rules worth knowing
 
+- **One renderer.** pdf.js draws the page the user sees and the picture the agent gets, so a box names the same place
+  in both: points from the top left of the page as the user sees it. Only pictures from `src/server/pdf.ts` turn a
+  page that is printed sideways; it turns their boxes back.
 - **Whose page it is.** Only turning a page moves the saved place. A page the agent opens never does,
   until "Read from here". A link, search hit or chapter counts once the user reads on from it.
 - **Two devices.** The latest page read wins. A device in use is offered the newer page, never moved.

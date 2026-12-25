@@ -3,19 +3,21 @@
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { itemText } from "../../shared/text.ts";
-import type { Area, Position, Span } from "../../shared/types.ts";
+import type { Area, Position, Target } from "../../shared/types.ts";
 import { calm, colorName, frames, light, lineBoxes, type MarkLike, type Place } from "../surface.ts";
 import { pageRegions, type Region, type TextRun } from "./columns.ts";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 export type View = "auto" | "page" | "width" | "column";
 interface Loaded { n: number; page: pdfjs.PDFPageProxy; w: number; h: number; items: { str: string; hasEOL: boolean }[]; starts: number[]; regions: Region[]; content: Awaited<ReturnType<pdfjs.PDFPageProxy["getTextContent"]>> }
+/** Where to stand: a page, and on it a column, words, a height or a part of the page. */
+interface Goal { n: number; stop?: number | "last"; o?: number; y?: number; area?: Area | null }
 export interface SheetEvents { onPlace(p: Place, by: "user" | "jump" | "layout"): void; onLink(to: Position): void }
 const NAMES = { full: "Full width", left: "Left column", right: "Right column" };
 
 export class Sheet {
   readonly #host: HTMLElement; readonly #crop: HTMLElement; readonly #sheet: HTMLElement; readonly #events: SheetEvents; #pdf: pdfjs.PDFDocumentProxy | null = null; #task: pdfjs.PDFDocumentLoadingTask | null = null;
-  #now: Loaded | null = null; #cache = new Map<number, Promise<Loaded>>(); #stop = 0; #view: View = "auto"; #zoom = 1; #scale = 1; #marks: MarkLike[] = []; #lamp: { span: Span; element: HTMLElement } | null = null; #divs: HTMLElement[] = []; #render: pdfjs.RenderTask | null = null; #ticket = 0; #observer: ResizeObserver; #draw = 0; #moving = 0; #again = false;
+  #now: Loaded | null = null; #cache = new Map<number, Promise<Loaded>>(); #stop = 0; #view: View = "auto"; #zoom = 1; #scale = 1; #marks: MarkLike[] = []; #lamp: { target: Target; element: HTMLElement } | null = null; #divs: HTMLElement[] = []; #render: pdfjs.RenderTask | null = null; #ticket = 0; #observer: ResizeObserver; #draw = 0; #moving = 0; #again = false;
   constructor(host: HTMLElement, events: SheetEvents) {
     this.#host = host; this.#events = events; this.#crop = document.createElement("div"); this.#crop.className = "crop"; this.#sheet = document.createElement("div"); this.#sheet.className = "sheet"; this.#crop.append(this.#sheet); host.replaceChildren(this.#crop);
     let size = ""; this.#observer = new ResizeObserver(() => { const now = `${host.clientWidth}x${host.clientHeight}`; if (now !== size && host.clientWidth) { size = now; void this.#show(this.#keep()); } }); this.#observer.observe(host);
@@ -75,20 +77,20 @@ export class Sheet {
     const task = this.#render = l.page.render({ canvas, viewport: vp }); try { await task.promise; } catch { return; } if (ticket !== this.#ticket) return; this.#sheet.querySelector("canvas")?.remove(); this.#sheet.prepend(canvas);
   }
   /** Swaps in a page, and stands at a stop. */
-  async #show(to: { n: number; stop?: number | "last"; o?: number; y?: number }, by: "user" | "jump" | "layout" = "layout"): Promise<void> {
+  async #show(to: Goal, by: "user" | "jump" | "layout" = "layout"): Promise<void> {
     // A change of size waits for a move under way, so it never cancels where the reader or the agent is going.
     if (by === "layout" && this.#moving) { this.#again = true; return; }
     const move = by !== "layout"; if (move) this.#moving++;
     try { await this.#stand(to, by); } finally { if (move) this.#moving--; if (this.#again && !this.#moving) { this.#again = false; await this.#stand(this.#keep(), "layout"); } }
   }
-  async #stand(to: { n: number; stop?: number | "last"; o?: number; y?: number }, by: "user" | "jump" | "layout") {
+  async #stand(to: Goal, by: "user" | "jump" | "layout") {
     if (!this.#pdf) return; const n = Math.max(0, Math.min(this.#pdf.numPages - 1, to.n)), ticket = ++this.#ticket, l = await this.#load(n); if (ticket !== this.#ticket) return; const fresh = this.#now?.n !== n; this.#now = l;
     if (fresh) {
       this.#lamp = null; const layer = document.createElement("div"); layer.className = "textLayer"; const tl = new pdfjs.TextLayer({ textContentSource: l.content, container: layer, viewport: l.page.getViewport({ scale: 1 }) }); await tl.render(); if (ticket !== this.#ticket) return;
       this.#divs = tl.textDivs; const over = document.createElement("div"); over.className = "over"; const links = document.createElement("div"); links.className = "links"; this.#sheet.replaceChildren(over, layer, links); void this.#links(l, links, ticket);
     }
     const stops = this.#stops(); let stop = to.stop === "last" ? stops.length - 1 : Math.min(to.stop ?? 0, stops.length - 1), y = to.y;
-    if (to.o !== undefined && to.o > 0 && y === undefined) { const box = this.#runBox(to.o); if (box) y = box.y; if (box) stop = this.#stopOf(box); } else if (y !== undefined) stop = this.#stopOf({ x: l.w / 2, y, w: 1, h: 1 });
+    const box = to.area ?? (to.o && y === undefined ? this.#runBox(to.o) : null); if (box) { y = box.y; stop = this.#stopOf(box); } else if (y !== undefined) stop = this.#stopOf({ x: l.w / 2, y, w: 1, h: 1 });
     this.#stop = Math.max(0, stop); this.#place(); this.#host.scrollLeft = (this.#host.scrollWidth - this.#host.clientWidth) / 2; const a = stops[this.#stop]; this.#host.scrollTop = to.stop === "last" ? this.#host.scrollHeight : y !== undefined && a ? Math.max(0, (y - a.y) * this.#scale - this.#host.clientHeight * 0.18) : 0;
     this.#events.onPlace(this.place(), by); if (n + 1 < this.#pdf.numPages) void this.#load(n + 1).catch(() => {});
   }
@@ -129,17 +131,19 @@ export class Sheet {
     l.items.forEach((it, i) => { const from = l.starts[i], a = Math.max(o, from) - from, b = Math.min(e, from + it.str.length) - from, t = this.#divs[i]?.firstChild; if (b <= a || !t) return; const r = document.createRange(); r.setStart(t, Math.min(a, t.textContent!.length)); r.setEnd(t, Math.min(b, t.textContent!.length)); rects.push(...r.getClientRects()); });
     return lineBoxes(rects).map((r) => ({ x: (r.left - at.left) / s, y: (r.top - at.top) / s, w: r.width / s, h: r.height / s }));
   }
+  /** The boxes that a mark or the light covers. */
+  #places(t: Pick<Target, "o" | "e" | "area">) { return t.area ? [t.area] : this.boxes(t.o, t.e); }
   setMarks(m: MarkLike[]) { this.#marks = m; this.#boxes(); }
   #here() { return this.#marks.filter((m) => m.kind === "highlight" && m.s === this.#now?.n); }
   #boxes() {
     const over = this.#sheet.querySelector<HTMLElement>(".over"), l = this.#now; if (!over || !l) return;
-    over.replaceChildren(...this.#here().flatMap((m) => (m.area ? [m.area] : this.boxes(m.o, m.e)).map((b, i, all) => { const d = document.createElement("i"); d.className = `pm ${colorName[m.color]}${m.area ? " area" : ""}${m.note && i === all.length - 1 ? " has" : ""}`; Object.assign(d.style, { left: `${b.x * this.#scale}px`, top: `${b.y * this.#scale}px`, width: `${b.w * this.#scale}px`, height: `${b.h * this.#scale}px` }); return d; })));
-    if (this.#lamp) { const { span } = this.#lamp; this.#lamp.element.remove(); const { element } = this.#lightUp(span); element.getAnimations({ subtree: true }).forEach((a) => a.finish()); this.#lamp = { span, element }; }
+    over.replaceChildren(...this.#here().flatMap((m) => this.#places(m).map((b, i, all) => { const d = document.createElement("i"); d.className = `pm ${colorName[m.color]}${m.area ? " area" : ""}${m.note && i === all.length - 1 ? " has" : ""}`; Object.assign(d.style, { left: `${b.x * this.#scale}px`, top: `${b.y * this.#scale}px`, width: `${b.w * this.#scale}px`, height: `${b.h * this.#scale}px` }); return d; })));
+    if (this.#lamp) { const { target } = this.#lamp; this.#lamp.element.remove(); const { element } = this.#lightUp(target); element.getAnimations({ subtree: true }).forEach((a) => a.finish()); this.#lamp = { target, element }; }
   }
   point(x: number, y: number) { const r = this.#sheet.getBoundingClientRect(); return { x: (x - r.left) / this.#scale, y: (y - r.top) / this.#scale }; }
-  markAt(x: number, y: number): string | null { const p = this.point(x, y); return this.#here().find((m) => (m.area ? [m.area] : this.boxes(m.o, m.e)).some((b) => p.x >= b.x - 1 && p.x <= b.x + b.w + 1 && p.y >= b.y - 1 && p.y <= b.y + b.h + 1))?.id ?? null; }
-  async show(span: Span, signal?: AbortSignal): Promise<HTMLElement> { this.unlight(); await this.#show({ n: span.s, o: span.o }, "jump"); signal?.throwIfAborted(); if (this.page !== span.s) throw new Error("That page is not in this PDF."); if (!calm()) await new Promise((ok) => setTimeout(ok, 160)); signal?.throwIfAborted(); const { element, done } = this.#lightUp(span); this.#lamp = { span, element }; await done; await frames(); signal?.throwIfAborted(); return element; }
-  #lightUp(span: Span) { const s = this.#scale, bs = this.boxes(span.o, span.e); if (!bs.length) throw new Error("That passage has no place on the page."); const r = this.#now!.regions.find((r) => bs.every((b) => b.x >= r.x - 3 && b.x + b.w <= r.x + r.w + 3 && b.y >= r.y - 3 && b.y + b.h <= r.y + r.h + 3)); return light(this.#sheet, bs.map((b) => ({ left: b.x * s, top: b.y * s, width: b.w * s, height: b.h * s })), false, r && { left: r.x * s, width: r.w * s }); }
+  markAt(x: number, y: number): string | null { const p = this.point(x, y); return this.#here().find((m) => this.#places(m).some((b) => p.x >= b.x - 1 && p.x <= b.x + b.w + 1 && p.y >= b.y - 1 && p.y <= b.y + b.h + 1))?.id ?? null; }
+  async show(target: Target, signal?: AbortSignal): Promise<HTMLElement> { this.unlight(); await this.#show({ n: target.s, o: target.o, area: target.area }, "jump"); signal?.throwIfAborted(); if (this.page !== target.s) throw new Error("That page is not in this PDF."); if (!calm()) await new Promise((ok) => setTimeout(ok, 160)); signal?.throwIfAborted(); const { element, done } = this.#lightUp(target); this.#lamp = { target, element }; await done; await frames(); signal?.throwIfAborted(); return element; }
+  #lightUp(target: Target) { const s = this.#scale, bs = this.#places(target); if (!bs.length) throw new Error("That passage has no place on the page."); const r = this.#now!.regions.find((r) => bs.every((b) => b.x >= r.x - 3 && b.x + b.w <= r.x + r.w + 3 && b.y >= r.y - 3 && b.y + b.h <= r.y + r.h + 3)); return light(this.#sheet, bs.map((b) => ({ left: b.x * s, top: b.y * s, width: b.w * s, height: b.h * s })), false, r && { left: r.x * s, width: r.w * s }); }
   get lamp() { return this.#lamp?.element ?? null; }
   unlight() { this.#lamp?.element.remove(); this.#lamp = null; }
   async image(a: Area): Promise<Blob> { const l = this.#now!, scale = Math.min(4, Math.sqrt(12e6 / (a.w * a.h))), c = document.createElement("canvas"); c.width = Math.ceil(a.w * scale); c.height = Math.ceil(a.h * scale); await l.page.render({ canvas: c, viewport: l.page.getViewport({ scale, offsetX: -a.x * scale, offsetY: -a.y * scale }) }).promise; return new Promise((ok, no) => c.toBlob((b) => b ? ok(b) : no(new Error("No picture.")), "image/png")); }

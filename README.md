@@ -11,7 +11,7 @@ read on any device; the page, bookmarks, highlights and notes stay in step.
   books that exports to Markdown.
 - **Relay's agent:** ask about what you read. It searches the open book, then the library, then the
   web; it turns to a passage, lights it up and explains it. Your own page is kept, and an explanation
-  can be saved as a note.
+  can be saved as a note. It can also look at a PDF page, for a figure or to check an equation.
 
 Copy-protected books cannot be opened.
 

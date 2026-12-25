@@ -23,6 +23,8 @@ test("a highlight in a PDF sits on its words at every zoom and view", async () =
 test("a figure can be boxed, marked and noted", async () => {
   a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(DESK); await p.click(".book .open"); await p.waitForSelector(".textLayer span"); await p.waitForTimeout(400); await p.click("[aria-label='Select a figure']"); await p.mouse.move(400, 300); await p.mouse.down(); await p.mouse.move(700, 460, { steps: 4 }); await p.mouse.up();
   await p.click(".selbar >> text=Note"); await p.fill("textarea", "The main figure"); await p.click("text=Done"); await p.waitForTimeout(300); const m = a.store.marks(id).find((x) => x.area)!; assert.equal(m.note, "The main figure"); assert.ok(m.area!.w > 100 && await p.locator(".pm.area").count() === 1);
+  await p.click("[aria-label='Back to the library']"); await p.click(".tab >> text=Notebook"); await p.click(".quote >> text=Figure"); await p.waitForSelector(".lamp"); await p.waitForTimeout(400);
+  const lit = (await p.locator(".lamp").boundingBox())!, kept = (await p.locator(".pm.area").boundingBox())!; assert.ok(Math.abs(lit.x - kept.x) < 4 && Math.abs(lit.y - kept.y) < 4 && Math.abs(lit.width - kept.width) < 4, "the notebook opens the figure and lights it");
 });
 test("the PDF code is fetched when a PDF is opened, not with the library", async () => {
   const p = await a.open(PHONE); await p.waitForSelector(".book .open"); const code = () => p.evaluate(() => performance.getEntriesByType("resource").filter((r) => /pdf[^/]*\.m?js/i.test(r.name)).length);

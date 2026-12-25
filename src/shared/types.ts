@@ -4,6 +4,8 @@ export interface Position { s: number; o: number }
 export interface Span { s: number; o: number; e: number }
 /** A part of a PDF page, in points from its top left. */
 export interface Area { x: number; y: number; w: number; h: number }
+/** What can be shown: words, or with `area` a part of a PDF page, such as a table or a figure. */
+export interface Target extends Span { area?: Area | null }
 
 export type Format = "epub" | "mobi" | "azw3" | "txt" | "pdf";
 export interface TocItem { title: string; depth: number; s: number; o: number }

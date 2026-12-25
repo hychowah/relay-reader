@@ -1,4 +1,4 @@
-import type { Position, Span, TocItem } from "./types.ts";
+import type { Position, Target, TocItem } from "./types.ts";
 
 const CJK = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff]/g;
 /** Characters on one counted page. A Chinese page holds fewer, wider characters. */
@@ -33,9 +33,14 @@ export function chapterAt(toc: TocItem[], p: Position): TocItem | undefined {
 export const itemText = (item: { str: string; hasEOL: boolean }) => item.str + (item.hasEOL ? "\n" : "");
 export const pageText = (items: unknown[]) => items.map((i) => typeof (i as { str?: unknown }).str === "string" ? itemText(i as { str: string; hasEOL: boolean }) : "").join("");
 
-/** Names a passage for Relay's agent, such as `12:3400-3520`. */
-export const targetId = (t: Span) => `${t.s}:${t.o}-${t.e}`;
-export function parseTarget(id: string): Span | null {
+/** Names a target for Relay's agent: words, such as `12:3400-3520`, or a part of a PDF page, such as `12@86,51,213,43`: left, top, width and height in points. */
+export function targetId(t: Target): string {
+  if (!t.area) return `${t.s}:${t.o}-${t.e}`;
+  const x = Math.max(0, Math.floor(t.area.x)), y = Math.max(0, Math.floor(t.area.y)); return `${t.s}@${x},${y},${Math.ceil(t.area.x + t.area.w) - x},${Math.ceil(t.area.y + t.area.h) - y}`;
+}
+export function parseTarget(id: string): Target | null {
+  const box = /^(\d{1,6})@(\d{1,5}),(\d{1,5}),(\d{1,5}),(\d{1,5})$/.exec(id);
+  if (box) { const [s, x, y, w, h] = box.slice(1).map(Number); return w && h ? { s, o: 0, e: 0, area: { x, y, w, h } } : null; }
   const m = /^(\d{1,6}):(\d{1,9})-(\d{1,9})$/.exec(id);
   return m && +m[2] < +m[3] ? { s: +m[1], o: +m[2], e: +m[3] } : null;
 }

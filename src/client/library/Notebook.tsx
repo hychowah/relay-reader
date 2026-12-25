@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { COLORS, type Color, type Position, type ServerEvent } from "../../shared/types.ts";
+import { COLORS, type Color, type ServerEvent, type Target } from "../../shared/types.ts";
 import { api, type NotebookGroup } from "../api.ts";
 import { tracked } from "../relay.ts";
 import { colorName } from "../surface.ts";
 import { useServerEvents } from "../sync.ts";
 import { copyText } from "../ui.tsx";
 
-export function Notebook({ query, onOpen }: { query: string; onOpen(id: string, at: Position): void }) {
+export function Notebook({ query, onOpen }: { query: string; onOpen(id: string, at: Target): void }) {
   const [groups, setGroups] = useState<NotebookGroup[] | null>(null), [error, setError] = useState(""), [book, setBook] = useState(""), [color, setColor] = useState<Color | null>(null), [said, setSaid] = useState("");
   const load = useCallback(() => { tracked("notebook.load", api.notebook).then((g) => { setGroups(g); setError(""); }, (e: Error) => setError(e.message)); }, []); useEffect(load, [load]); useServerEvents(useCallback((e: ServerEvent) => { if (e.type === "marks" || e.type === "library") load(); }, [load]));
   const q = query.trim().toLowerCase(), shown = (groups ?? []).filter((g) => !book || g.book.id === book).map((g) => ({ ...g, marks: g.marks.filter((m) => (!color || m.color === color) && (!q || `${m.quote} ${m.note}`.toLowerCase().includes(q))) })).filter((g) => g.marks.length), total = (groups ?? []).reduce((n, g) => n + g.marks.length, 0), path = `/api/export.md${book ? `?book=${book}` : ""}`;

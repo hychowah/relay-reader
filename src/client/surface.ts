@@ -1,6 +1,6 @@
 // What the reader needs from a page of either kind. The book page and the PDF page both provide it, so highlights,
 // search, the agent and the reading place are written once.
-import type { Area, Color, Mark, Position, Span } from "../shared/types.ts";
+import type { Area, Color, Mark, Position, Span, Target } from "../shared/types.ts";
 
 /** The end of a selection that moved last, and the visible line nearest to it, in window pixels. */
 export interface MovedEnd { side: "start" | "end"; rect: DOMRect }
@@ -17,8 +17,8 @@ export interface SurfaceEvents {
 }
 export interface Surface {
   goTo(to: Position, options?: { quiet?: boolean }): Promise<void>;
-  /** Turns to a passage and lights it up. Resolves when the movement has settled. */
-  show(span: Span, signal?: AbortSignal): Promise<HTMLElement>;
+  /** Turns to a passage, or to a part of a PDF page, and lights it up. Resolves when the movement has settled. */
+  show(target: Target, signal?: AbortSignal): Promise<HTMLElement>;
   unlight(): void;
   next(): void;
   prev(): void;

@@ -19,11 +19,11 @@ export function epub({ title = "The Pond", language = "en", chapters, extra = {}
     ...Object.fromEntries(list.map((c, i) => [`O/t/c${i}.xhtml`, chapter(c.title, c.paragraphs)])), ...extra,
   }).map(([k, v]) => [k, strToU8(v)])), { mtime: new Date(2000, 0, 1) }); // A zip holds the time, and the same book must give the same bytes.
 }
-/** A PDF of plain text lines, one list per page. */
-export function pdf(pages: { x: number; y: number; text: string; size?: number }[][]): Uint8Array {
+/** A PDF of plain text lines, one list per page. A line with `up` runs up the page from its place, as on a page printed sideways. */
+export function pdf(pages: { x: number; y: number; text: string; size?: number; up?: boolean }[][]): Uint8Array {
   const kids = pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ");
   return strToU8(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count ${pages.length}/Kids[${kids}]>>endobj\n3 0 obj<</Type/Font/Subtype/Type1/BaseFont/Times-Roman>>endobj\n${pages.map((lines, i) => {
-    const stream = lines.map((l) => `BT /F ${l.size ?? 10} Tf 1 0 0 1 ${l.x} ${792 - l.y} Tm (${l.text.replace(/[()\\]/g, "\\$&")}) Tj ET`).join("\n");
+    const stream = lines.map((l) => `BT /F ${l.size ?? 10} Tf ${l.up ? "0 1 -1 0" : "1 0 0 1"} ${l.x} ${792 - l.y} Tm (${l.text.replace(/[()\\]/g, "\\$&")}) Tj ET`).join("\n");
     return `${4 + i * 2} 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>endobj\n${5 + i * 2} 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj\n`;
   }).join("")}trailer<</Root 1 0 R>>\n%%EOF`);
 }

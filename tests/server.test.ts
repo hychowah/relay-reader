@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { gunzipSync } from "node:zlib";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createApp } from "../src/server/app.ts";
+import { openPdf } from "../src/server/pdf.ts";
 import { Store } from "../src/server/store.ts";
 import type { BookDetail, Hit, Mark, Progress } from "../src/shared/types.ts";
 import { epub, paperPage, pdf } from "./fixtures.ts";
@@ -16,7 +18,7 @@ const H = { host: "127.0.0.1:3267", origin: "http://127.0.0.1:3267" };
 const send = async (path: string, method = "GET", body?: unknown, headers: Record<string, string> = H) => app.request(path, { method, headers, body: body === undefined ? undefined : body instanceof Uint8Array ? body as BodyInit : JSON.stringify(body) });
 const get = async <T>(path: string) => { const r = await send(path); assert.equal(r.status, 200, `${path}: ${await r.clone().text()}`); return await r.json() as T; };
 const add = async (bytes: Uint8Array, name: string) => await (await send(`/api/books?name=${name}`, "POST", bytes)).json() as { id: string; duplicate: boolean; error?: string };
-const relay = async (operation: string, args: unknown) => { const r = await send("/_relay/call", "POST", { operation, arguments: args }, { host: H.host }); return JSON.parse((await r.text()).trim()) as { type: string; message?: string; result: { data: any } }; };
+const relay = async (operation: string, args: unknown) => { const r = await send("/_relay/call", "POST", { operation, arguments: args }, { host: H.host }); return JSON.parse((await r.text()).trim()) as { type: string; message?: string; result: { data: any; image?: { mimeType: string; base64: string } } }; };
 const book = await add(epub(), "pond.epub");
 const mark = (over: Partial<Mark>) => ({ bookId: book.id, kind: "highlight", color: "blue", s: 0, o: 8, e: 30, quote: "The pond was still", note: "", noteRev: 0, area: null, ...over });
 
@@ -69,6 +71,19 @@ test("Relay's agent finds, reads and names passages, and gets clear errors", asy
   const read = await relay("book.read", { bookId: book.id, from: t, chars: 24 }); assert.equal(read.result.data.passages[0].text, "kept its cold all summer");
   assert.equal((await relay("book.search", { query: "heron" })).result.data.books[0].title, "The Pond");
   assert.match((await relay("book.read", { bookId: "nope" })).message!, /not in the library/); assert.match((await relay("book.delete", {})).message!, /Unknown operation/);
+});
+
+test("the agent sees a page as it is printed, turned upright, and a part of it larger", async () => {
+  const table = Array.from({ length: 12 }, (_, i) => ({ x: 100 + i * 14, y: 700, up: true, text: `Row ${i} of a wide table that is printed sideways` })), bytes = pdf([paperPage(1), table]), p = await add(bytes, "sideways.pdf");
+  const size = async (args: object) => { const { image, data } = (await relay("book.picture", { bookId: p.id, ...args })).result, i = await loadImage(Buffer.from(image!.base64, "base64")); return [data.page, i.width, i.height]; };
+  assert.deepEqual(await size({ page: 1 }), [1, 1583, 2048]); assert.deepEqual(await size({ page: 2 }), [2, 2048, 1583]); assert.deepEqual(await size({ target: "0@100,200,152,52" }), [1, 800, 400]);
+  assert.match((await relay("book.picture", { bookId: book.id })).message!, /Only a PDF/); assert.match((await relay("book.picture", { bookId: p.id, target: "9@1,1,5,5" })).message!, /pages 1 to 2/);
+  // Ink on the upright picture, where row 3 is, leads back to row 3 on the page.
+  const file = await openPdf(bytes); try {
+    const page = await file.page(1), row = page.runs[3].area, picture = await loadImage(Buffer.from(await page.draw({ side: 792, type: "png" }))), c = createCanvas(792, 612).getContext("2d"); c.drawImage(picture, 0, 0);
+    const box = { x: 92, y: row.x, w: Math.round(row.h), h: Math.round(row.w) }, ink = c.getImageData(box.x, box.y, box.w, box.h).data.filter((v, i) => i % 4 === 0 && v < 128).length; assert.ok(ink > 100, `ink ${ink}`);
+    const back = page.fromPicture({ x: box.x / 792, y: box.y / 612, w: box.w / 792, h: box.h / 612 }); for (const k of ["x", "y", "w", "h"] as const) assert.ok(Math.abs(back[k] - row[k]) < 1, `${k}: ${back[k]} for ${row[k]}`);
+  } finally { await file.close(); }
 });
 
 test("other sites cannot change anything or frame the page", async () => {

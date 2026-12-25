@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DEFAULT_PREFS, type BookDetail, type BookSummary, type Position, type Prefs, type ServerEvent } from "../shared/types.ts";
+import { DEFAULT_PREFS, type BookDetail, type BookSummary, type Position, type Prefs, type ServerEvent, type Target } from "../shared/types.ts";
 import { api } from "./api.ts";
 import { DEVICE_DEFAULTS, recall, remember, type DevicePrefs } from "./device.ts";
 import { Library } from "./library/Library.tsx";
@@ -35,11 +35,11 @@ export function App() {
     return !signal.aborted;
   };
   const close = useCallback(() => { setOpen(null); remember("open", null); load(); }, [load]);
-  const openAt = async (id: string, at?: Position & { e?: number }) => { try { if (await openBook(id) && at) await (reader.current as ReaderHandle | null)?.jump(at); } catch (e) { setError((e as Error).message); } };
+  const openAt = async (id: string, at?: Position | Target) => { try { if (await openBook(id) && at) await (reader.current as ReaderHandle | null)?.jump(at); } catch (e) { setError((e as Error).message); } };
   useEffect(() => { setPresenter({
     context: (): Context => { const r = state.current.open ? reader.current : null; return r ? { viewId: "reader", state: r.context(), ...(r.selection() ? { selection: r.selection() } : {}) } : { viewId: state.current.view, state: {} }; },
     async open(v) { setOpen(null); remember("open", null); setView(v); load(); await settle(() => !state.current.open && state.current.view === v); await frames(); },
-    async show(id, spans, explanation, signal) { const opened = await openBook(id); signal.throwIfAborted(); if (!opened || !reader.current) throw new Error("The book did not open."); await reader.current.show(spans, explanation, signal); await frames(); },
+    async show(id, targets, explanation, signal) { const opened = await openBook(id); signal.throwIfAborted(); if (!opened || !reader.current) throw new Error("The book did not open."); await reader.current.show(targets, explanation, signal); await frames(); },
     target: () => state.current.open ? reader.current?.target() ?? null : root.current,
   }); connectRelay(); }, []); // Only now: Relay's helper asks for the context as soon as it arrives.
   if (open) return <Reader key={open.id} ref={reader} book={open} PdfPage={pdfPage} prefs={prefs} device={device} onPrefs={(p) => { const next = { ...prefs, ...p }; setPrefs(next); remember("prefs", next); api.setPrefs(p).catch(() => {}); }} onDevice={(p) => setDevice((d) => { const next = { ...d, ...p }; remember("look", next); return next; })} onClose={close} onChanged={publish} />;
