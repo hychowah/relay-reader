@@ -93,7 +93,7 @@ select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-rad
 .ups { margin: 14px 0; } .ups li { padding: 11px 0; border-bottom: 1px solid var(--line); }
 .ups b, .ups span { display: block; overflow-wrap: anywhere; } .ups span { color: var(--soft); font-size: 13px; }
 .ups .ok span { display: flex; align-items: center; gap: 4px; } .ups .ok .i { width: 16px; height: 16px; }
-.ups .bad span { color: var(--danger); }
+.ups .bad span, .bs.bad { color: var(--danger); }
 .bar { display: block; height: 3px; margin-top: 7px; background: linear-gradient(var(--ink), var(--ink)) 0 / var(--p) 100% no-repeat var(--line); }
 .bar.busy { background: repeating-linear-gradient(90deg, var(--soft) 0 8px, var(--line) 8px 16px); }
 

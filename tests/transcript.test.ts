@@ -1,0 +1,90 @@
+// From what a tool read on the page pictures to what Relay's agent finds.
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { createApp } from "../src/server/app.ts";
+import { openPdf } from "../src/server/pdf.ts";
+import { Store } from "../src/server/store.ts";
+import { build } from "../src/server/transcript/build.ts";
+import { blocksOf } from "../src/server/transcript/marker.ts";
+import { TranscriptQueue } from "../src/server/transcript/queue.ts";
+import { Transcripts } from "../src/server/transcript/transcripts.ts";
+import { epub, marked, pdf } from "./fixtures.ts";
+
+type Lines = Parameters<typeof pdf>[0]; type Blocks = Parameters<typeof marked>[0];
+const transcript = async (lines: Lines, blocks: Blocks) => { const file = await openPdf(pdf(lines)); try { const pages = []; for (let s = 0; s < file.pages; s++) pages.push(await file.page(s)); return build(blocksOf(marked(blocks), 0), pages, []); } finally { await file.close(); } };
+const table = (rows: string[][]) => `<table>${rows.map((r, i) => `<tr>${r.map((c) => i ? `<td>${c}</td>` : `<th>${c}</th>`).join("")}</tr>`).join("")}</table>`;
+
+const dir = mkdtempSync(join(tmpdir(), "reader-transcript-")), store = new Store(dir), transcripts = new Transcripts(dir); after(() => { store.close(); transcripts.close(); rmSync(dir, { recursive: true, force: true }); });
+const app = createApp({ store, transcripts, queue: new TranscriptQueue(store, transcripts), clientDir: dir, relayOrigins: [] });
+const relay = async (operation: string, args: unknown) => JSON.parse(await (await app.request("/_relay/call", { method: "POST", headers: { host: "127.0.0.1" }, body: JSON.stringify({ operation, arguments: args }) })).text()) as { message?: string; result: { data: any } };
+
+test("a number that was misread, or not read, is doubtful; stored cells that run together are not", async () => {
+  const line = (y: number, text: string) => ({ x: 60, y, text }), t = (y: number, html: string): Blocks[number] => [0, "Table", [50, y - 20, 300, y + 10], html];
+  const { items } = await transcript([[line(100, "100 4 6.9"), line(200, "80120 2. 5"), line(300, "Wear limit"), line(400, "t = 0.262 d"), line(500, "ratio 2.5"), line(600, "Limit 6.9 mm")]], [t(100, table([["d", "m", "bb"], ["100", "4", "7.9"]])), t(200, table([["a", "b", "c"], ["80", "120", "2.5"]])), t(300, table([["m", "limit"], ["2", "0.2"], ["8", "0.4"]])), t(400, "<p>t = d</p>"), t(500, "<p>ratio 2-5</p>"), [0, "Text", [50, 580, 300, 610], '<p>Limit 9 mm <img src="x"/></p>']]);
+  assert.deepEqual(items.map((i) => i.doubt), ["7.9 is not in the PDF's own text here. 6.9 is in the PDF's own text here but was not read.", null, "The PDF holds this mostly as a picture, so its numbers could not be checked.",
+    "0.262 is in the PDF's own text here but was not read.", "2, 5 are not in the PDF's own text here. 2.5 is in the PDF's own text here but was not read.", "9 is not in the PDF's own text here."]);
+});
+
+test("each title joins its own table or figure, and a table that goes on keeps its title", async () => {
+  const { items } = await transcript([[], [{ x: 420, y: 48, text: "(continued)" }]], [
+    [0, "TableGroup", [50, 50, 500, 200], `<p>TABLE 5.2 (CONTINUED)<br/>Terms</p>${table([["Term"], ["Lead"]])}<p>Table 5.3 Teeth</p>`], [0, "Table", [50, 210, 500, 300], table([["Teeth"], ["17"]])],
+    [0, "Diagram", [50, 310, 200, 400], `<p><img src="x" alt="A gear with 40 teeth > 30, drawn by a model"/></p>`], [0, "Caption", [50, 405, 200, 420], "<p>Figure 5.1 Undercut</p>"], [0, "Text", [50, 430, 500, 460], "<p>Figure 5.1 shows the undercut of a small pinion.</p>"],
+    [0, "TableGroup", [50, 500, 500, 700], `<p>表 1-5 磨损量</p><p>单位: mm</p>${table([["模数"], ["2"]])}`], [1, "Text", [400, 40, 500, 50], ""], [1, "SectionHeader", [50, 50, 300, 58], "<h2>2. 大模数</h2>"], [1, "Table", [50, 60, 500, 300], table([["模数"], ["8"]])],
+    [1, "Text", [50, 310, 500, 340], "<p>Other limits follow in the two tables below.</p>"], [1, "Table", [50, 350, 500, 400], table([["d"], ["3"]])], [1, "Table", [50, 410, 500, 460], table([["d"], ["4"]])],
+  ]);
+  assert.deepEqual(items.map((i) => [i.kind, i.label]), [["table", "Table 5.2"], ["table", "Table 5.3"], ["figure", "Figure 5.1"], ["text", null], ["table", "表 1-5"], ["heading", null], ["table", "表 1-5"], ["text", null], ["table", null], ["table", null]]);
+  assert.match(items[4].text, /^表 1-5 磨损量\n单位: mm\n<table>/); assert.match(items[6].text, /^表 1-5 磨损量 \(continued\)\n<table>/); assert.equal(items[2].text, "Figure 5.1 Undercut"); assert.equal(items[2].target, "0@50,310,150,110");
+  assert.doesNotMatch(JSON.stringify(items), /drawn by a model/, "words a tool made up about a picture are not the book's");
+});
+
+test("a long table is cut between whole rows, and each part has the title, the head and the notes", async () => {
+  const rows = Array.from({ length: 300 }, (_, i) => i % 2 ? `<tr><td>half ${i}</td></tr>` : `<tr><td rowspan="2">size ${i}</td><td>whole ${i}</td></tr>`).join("");
+  const { items, passages } = await transcript([[]], [[0, "TableGroup", [50, 50, 500, 700], `<p>Table 3.1 Sizes</p><table><tr><th>Size</th><th>Part</th></tr>${rows}</table><p>Note: all in mm.</p>`]]);
+  assert.ok(items.length > 2 && passages.length === items.length); for (const { text, label } of items) { assert.equal(label, "Table 3.1"); assert.match(text, /^Table 3\.1 Sizes\n<table><tr><th>Size<th>Part<tr><td rowspan=2>[\s\S]*<td>half \d+<\/table>\nNote: all in mm\.$/); }
+  assert.equal(items.flatMap((i) => i.text.match(/whole \d+/g)!).length, 150, "no row is lost or said twice");
+  const { id } = await store.add(pdf([[{ x: 60, y: 100, text: "Table 3.1 Sizes" }]]), "sizes.pdf"); transcripts.save(id, { items: [...items, { ...items[0], kind: "text", label: null, target: "0:0-15", text: "After the table" }], passages, printed: [null] });
+  const read: string[] = []; for (let from: string | null = "0:0"; from && read.length < 100;) { const page: { passages: { text: string }[]; next: string | null } = (await relay("book.read", { bookId: id, from, chars: 2000 })).result.data; read.push(...page.passages.map((p) => p.text)); from = page.next; } assert.deepEqual(read, [...items.map((i) => i.text), "After the table"], "reading on passes through the parts and the end of the table"); transcripts.remove(id); await store.remove(id);
+});
+
+test("a passage keeps an equation with the words before and after it", async () => {
+  const words = (n: number, w: string) => `<p>${Array(n).fill(w).join(" ")}</p>`, box: [number, number, number, number] = [50, 50, 500, 100];
+  const { items, passages } = await transcript([[]], [[0, "Text", box, words(200, "before")], [0, "Text", box, words(40, "The shaving time is")], [0, "Equation", box, '<math display="block">t = 0.262 d \\quad (10.19)</math>'], [0, "Text", box, words(20, "where d is the diameter")], [0, "Text", box, words(300, "after")]]);
+  assert.equal(items[2].label, "(10.19)"); assert.ok(passages.some(({ from, to }) => from <= 1 && to >= 3), JSON.stringify(passages));
+});
+
+test("the agent asks the books, reads on, and gets a place to show for every item", async () => {
+  const novel = await store.add(epub(), "pond.epub"); assert.match((await relay("library.search", { query: "undercut" })).message!, /No book is prepared/);
+  const bytes = pdf([[{ x: 60, y: 100, text: "Undercutting weakens the tooth, see Table 5.3." }, { x: 300, y: 760, text: "- 27 -" }], [{ x: 60, y: 100, text: "Hob wear" }], [{ x: 60, y: 60, text: "Table 5.3 Teeth 17 20" }]]), { id } = await store.add(bytes, "gears.pdf"), file = await openPdf(bytes), pages = [await file.page(0), await file.page(1), await file.page(2)]; await file.close();
+  transcripts.save(id, build(blocksOf(marked([[0, "Text", [50, 85, 400, 105], "<p>Undercutting weakens the tooth, see Table 5.3.</p>"], [0, "PageFooter", [50, 750, 400, 770], ""], [1, "SectionHeader", [50, 40, 400, 60], "<h2>滚刀磨损</h2>"], [1, "Text", [50, 85, 400, 105], "<p>精滚刀的极限磨损量为 0.2 mm。</p>"], [2, "TableGroup", [50, 40, 400, 200], `<p>Table 5.3 Teeth</p>${table([["Teeth", "Angle"], ["17", "20"]])}`]]), 0), pages, [{ title: "Design", depth: 0, s: 0, o: 0 }, { title: "Undercut", depth: 1, s: 0, o: 0 }]));
+  const { passages: [first] } = (await relay("library.search", { query: "how do I avoid an undercut tooth?" })).result.data; assert.deepEqual([first.bookId, first.chapter, first.items[0].page, first.items[0].printedPage, first.items[0].target], [id, "Design > Undercut", 1, "27", "0:0-46"]); assert.deepEqual(first.refersTo, [{ label: "Table 5.3", target: "2@50,40,350,160", page: 3 }]);
+  assert.equal((await relay("library.search", { query: "滚刀磨损到多少", limit: 1 })).result.data.passages[0].chapter, "Design > Undercut > 滚刀磨损");
+  const read = (await relay("book.read", { bookId: id, from: "2@50,40,350,160" })).result.data; assert.match(read.passages[0].text, /<tr><td>17<td>20/); assert.equal(read.next, null);
+  assert.deepEqual((await relay("library.list", {})).result.data.books.map((b: any) => [b.bookId === id, b.searchable]).sort(), [[false, false], [true, true]]); assert.match((await relay("library.search", { query: "pond", bookId: novel.id })).message!, /This book is not prepared/);
+  const gone = await app.request(`/api/books/${encodeURIComponent("../books")}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(gone.status, 404); assert.ok(existsSync(join(dir, "books")), "a name that is no book deletes nothing");
+  await app.request(`/api/books/${id}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(transcripts.books().size, 0, "a deleted book leaves no transcript");
+});
+
+// Stands in for Marker: notes each start, then reads the pages, hangs or fails, as the files beside it say.
+const FAKE = `#!${process.execPath}
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"; import { spawn } from "node:child_process";
+const { openPdf } = await import(${JSON.stringify(join(import.meta.dirname, "../src/server/pdf.ts"))}), tools = process.env.HF_HOME.slice(0, -3), pdf = await openPdf("pages.pdf"), { w, h } = await pdf.page(0);
+appendFileSync(tools + "/starts", pdf.pages + " "); if (existsSync(tools + "/fail")) process.exit(3);
+if (pdf.pages < 40 && existsSync(tools + "/hang")) { writeFileSync(tools + "/server", String(spawn("sleep", ["60"]).pid)); await new Promise((ok) => setTimeout(ok, 60000)); }
+mkdirSync("out/pages", { recursive: true }); const pages = [...Array(pdf.pages).keys()];
+writeFileSync("out/pages/pages.json", JSON.stringify({ page_info: Object.fromEntries(pages.map((p) => [p, { bbox: [0, 0, w, h] }])), blocks: pages.map((p) => ({ id: "/page/" + p + "/Text/0", block_type: "Text", html: "<p>Read by the tool, number " + p + ".</p>", bbox: [0, 0, w, h] })) }));
+`;
+const until = async (ready: () => unknown) => { for (let i = 0; i < 400; i++) { if (ready()) return; await new Promise((ok) => setTimeout(ok, 25)); } assert.fail(`never: ${ready}`); };
+const alive = (pid: number) => { try { process.kill(pid, 0); return !/^State:\s*Z/m.test(readFileSync(`/proc/${pid}/status`, "utf8")); } catch { return false; } };
+
+test("preparing a book goes on where it stopped, says why it failed, and leaves nothing running", async () => {
+  const tools = mkdtempSync(join(tmpdir(), "reader-tools-")), at = (name: string) => join(tools, name), starts = () => existsSync(at("starts")) ? readFileSync(at("starts"), "utf8").trim() : ""; mkdirSync(at("marker/bin"), { recursive: true }); writeFileSync(at("marker/bin/package.json"), '{"type":"module"}'); writeFileSync(at("marker/bin/marker_single"), FAKE, { mode: 0o755 });
+  const { id } = await store.add(pdf(Array.from({ length: 45 }, (_, n) => [{ x: 40, y: 80, text: `The page ${n} has enough words of its own for the numbers that are read to be checked against, as a book has.` }])), "long.pdf"), scan = await store.add(pdf([[], []]), "scan.pdf");
+  let queue = new TranscriptQueue(store, transcripts, tools); assert.deepEqual(queue.state(id), { state: "none" }); assert.throws(() => queue.request(scan.id), /scan without text/); assert.equal(new TranscriptQueue(store, transcripts).state(id), null, "without the tools there is nothing to offer");
+  writeFileSync(at("hang"), ""); queue.request(id); await until(() => existsSync(at("server"))); assert.deepEqual(queue.state(id), { state: "working", pages: 40 }); await queue.close(); await until(() => !alive(+readFileSync(at("server"), "utf8"))); rmSync(at("hang"));
+  writeFileSync(at("fail"), ""); queue = new TranscriptQueue(store, transcripts, tools); await until(() => queue.state(id)!.state === "failed"); assert.match(queue.state(id)!.reason!, /Pages 41 to 45/); assert.equal(starts(), "40 5 5 5", "one more try, and no page that was read is read again"); rmSync(at("fail"));
+  queue.request(id); await until(() => queue.state(id)!.state === "ready"); assert.equal(starts(), "40 5 5 5 5"); const { items } = transcripts.text(id, { s: 44, o: 0, e: 0 }, 100); assert.match(items[0].text, /number 4\./); assert.equal(items[0].page, 45);
+  await queue.remove(id); assert.equal(existsSync(join(dir, "transcripts", id)), false); assert.deepEqual(queue.state(id), { state: "none" }); await queue.close(); rmSync(tools, { recursive: true, force: true });
+});

@@ -11,10 +11,14 @@ import { ImportError } from "./import/book.ts";
 
 /** Words as the PDF stores them: their place in the page's text, their box, and the quarter turns clockwise that would make them upright. */
 export interface Run { o: number; e: number; str: string; area: Area; turn: number }
+/** A drawn picture and its size in pixels. */
+export interface Picture { data: Uint8Array; w: number; h: number }
 export interface PdfPage {
   w: number; h: number; text: string; runs: Run[];
+  /** The page number the PDF gives it, such as "xii" or "270"; null when it gives none. */
+  label: string | null;
   /** A picture of the page, or of a part of it. It is always upright: a page printed sideways is turned. Its longest side is at most `side` pixels, and a small part is not blown up. */
-  draw(options: { area?: Area; side: number; type: "png" | "jpeg" }): Promise<Uint8Array>;
+  draw(options: { area?: Area; side: number; type: "png" | "jpeg" }): Promise<Picture>;
   /** The box on the page shown by a box on its whole picture, which is given in parts of the picture's width and height, from 0 to 1. */
   fromPicture(box: Area): Area;
 }
@@ -50,17 +54,17 @@ function runsOf(items: unknown[], view: PageViewport): Run[] {
   }
   return runs;
 }
-async function read(page: PDFPageProxy): Promise<PdfPage> {
+async function read(page: PDFPageProxy, label: string | null): Promise<PdfPage> {
   const { items } = await page.getTextContent(), seen = page.getViewport({ scale: 1 }), runs = runsOf(items, seen); page.cleanup();
   const letters = [0, 0, 0, 0]; for (const r of runs) letters[r.turn] += r.str.trim().length;
   const most = letters.indexOf(Math.max(...letters)), rotation = (page.rotate + (letters[most] >= SIDEWAYS ? most : 0) * 90) % 360, upright = page.getViewport({ scale: 1, rotation });
   return {
-    w: seen.width, h: seen.height, runs, text: pageText(items),
+    w: seen.width, h: seen.height, runs, text: pageText(items), label,
     async draw({ area, side, type }) {
       const part = area ? moved(seen, upright, area) : { x: 0, y: 0, w: upright.width, h: upright.height }, scale = Math.min(MOST_PIXELS_A_POINT, side / Math.max(part.w, part.h));
       const canvas = createCanvas(Math.max(1, Math.round(part.w * scale)), Math.max(1, Math.round(part.h * scale)));
       await page.render({ canvas: canvas as never, viewport: page.getViewport({ scale, rotation, offsetX: -part.x * scale, offsetY: -part.y * scale }) }).promise; page.cleanup();
-      return new Uint8Array(type === "png" ? await canvas.encode("png") : await canvas.encode("jpeg", 82));
+      return { data: new Uint8Array(type === "png" ? await canvas.encode("png") : await canvas.encode("jpeg", 90)), w: canvas.width, h: canvas.height };
     },
     fromPicture: (b) => moved(upright, seen, { x: b.x * upright.width, y: b.y * upright.height, w: b.w * upright.width, h: b.h * upright.height }),
   };
@@ -71,8 +75,8 @@ export async function openPdf(source: string | Uint8Array): Promise<PdfFile> {
   // pdf.js takes the bytes it is given away from their owner, so it gets its own.
   const task = getDocument({ data: new Uint8Array(typeof source === "string" ? await readFile(source) : source), cMapUrl: `${assets}/cmaps/`, standardFontDataUrl: `${assets}/standard_fonts/`, wasmUrl: `${assets}/wasm/`, verbosity: 0 });
   const pdf = await task.promise.catch((error: Error) => { throw new ImportError(error.name === "PasswordException" ? "This PDF needs a password. Save a copy without one and add that." : "This PDF is damaged and cannot be read."); });
-  const about = (await pdf.getMetadata().catch(() => null))?.info as { Title?: string; Author?: string; Language?: string } | undefined, texts = new Map<number, string>();
-  const page = async (s: number) => { const p = await read(await pdf.getPage(s + 1)); texts.set(s, p.text); return p; };
+  const about = (await pdf.getMetadata().catch(() => null))?.info as { Title?: string; Author?: string; Language?: string } | undefined, texts = new Map<number, string>(), labels = await pdf.getPageLabels().catch(() => null);
+  const page = async (s: number) => { const p = await read(await pdf.getPage(s + 1), labels?.[s] ?? null); texts.set(s, p.text); return p; };
   return {
     pages: pdf.numPages, info: { title: about?.Title?.trim() ?? "", author: about?.Author?.trim() ?? "", language: about?.Language ?? "" }, page,
     async contents() {

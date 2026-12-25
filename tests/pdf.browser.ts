@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { epub, paperPage, pdf } from "./fixtures.ts";
+import { openPdf } from "../src/server/pdf.ts";
+import { build } from "../src/server/transcript/build.ts";
+import { blocksOf } from "../src/server/transcript/marker.ts";
+import { epub, marked, paperPage, pdf } from "./fixtures.ts";
 import { DESK, PHONE, start } from "./harness.ts";
 
-let a: Awaited<ReturnType<typeof start>>, id = ""; before(async () => { a = await start(); id = (await a.store.add(pdf([paperPage(1), paperPage(2)]), "paper.pdf")).id; }); after(() => a.stop());
+let a: Awaited<ReturnType<typeof start>>, id = ""; before(async () => { a = await start([], "/no/tools/here"); id = (await a.store.add(pdf([paperPage(1), paperPage(2)]), "paper.pdf")).id; }); after(() => a.stop());
 
 test("on a phone a paper opens one column at a time, in reading order", async () => {
   const p = await a.open(PHONE); await p.click(".book .open"); const where = () => p.locator(".where").innerText(); await p.waitForSelector(".where >> text=Full width"); const seen: string[] = [];
@@ -42,5 +45,11 @@ test("another book opened while the PDF code is on its way stays open", async ()
 test("a light theme stays light after a PDF is opened on a dark device", async () => {
   const p = await a.open({ ...PHONE, colorScheme: "dark" }), scheme = () => p.evaluate(() => getComputedStyle(document.documentElement).colorScheme); assert.equal(await scheme(), "light");
   await p.click(".book:has(.fmt) .open"); await p.waitForSelector(".textLayer span"); assert.equal(await scheme(), "light");
+});
+test("a PDF can be prepared for Relay, and a number to check opens on its page", async () => {
+  const p = await a.open(PHONE), menu = async (item: string) => { await p.click(".book:has(.fmt) .dots"); await p.click(`.menu li >> text=${item}`); };
+  await menu("Prepare for Relay"); await p.click(".prompt >> text=Prepare >> nth=-1"); await p.waitForSelector(".book >> text=Could not be prepared"); await menu("Prepare for Relay"); await p.waitForSelector(".prompt >> text=Pages 1 to 2 could not be read."); await p.click("text=Not now");
+  const bytes = pdf([[{ x: 60, y: 100, text: "Wear limits" }], [{ x: 60, y: 100, text: "100 4 6.9" }]]), other = await a.store.add(bytes, "wear.pdf"), file = await openPdf(bytes); a.transcripts.save(other.id, build(blocksOf(marked([[1, "TableGroup", [50, 60, 300, 110], "<p>Table 2.1 Wear</p><table><tr><td>100</td><td>4</td><td>7.9</td></tr></table>"]]), 0), [await file.page(0), await file.page(1)], [])); await file.close();
+  await p.reload(); await p.click(".book:has-text('wear') .dots"); await p.click(".menu li >> text=Numbers to check (1)"); await p.click(".panel .toc button:has-text('Table 2.1')"); await p.waitForSelector(".lamp"); assert.match(await p.locator(".where").innerText(), /Page 2/);
 });
 test("nothing failed in the page", () => assert.deepEqual(a.problems, []));

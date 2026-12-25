@@ -1,4 +1,4 @@
-import type { BookDetail, BookSummary, Hit, Mark, MarkInput, Prefs, Progress } from "../shared/types.ts";
+import type { BookDetail, BookSummary, Doubt, Hit, Mark, MarkInput, Prefs, Progress } from "../shared/types.ts";
 
 export class ApiError extends Error { readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 /** Status 0 means the server could not be reached. */
@@ -18,6 +18,8 @@ export const api = {
   forget(id: string) { for (const k of sections.keys()) if (!k.startsWith(id)) sections.delete(k); },
   update: (id: string, change: Partial<Pick<BookSummary, "title" | "author" | "finished" | "collections">>) => call<BookSummary>(`/api/books/${id}`, json("PATCH", change)),
   remove: (id: string) => call(`/api/books/${id}`, { method: "DELETE" }),
+  /** Asks the server to prepare a PDF for Relay's search. */
+  transcribe: (id: string) => call(`/api/books/${id}/transcript`, { method: "POST" }), doubts: (id: string) => call<{ doubts: Doubt[] }>(`/api/books/${id}/doubts`).then((r) => r.doubts),
   marks: (id: string) => call<{ marks: Mark[] }>(`/api/books/${id}/marks`).then((r) => r.marks),
   search: (id: string, q: string, signal?: AbortSignal) => call<{ hits: Hit[]; total: number }>(`/api/books/${id}/search?q=${encodeURIComponent(q)}`, { signal }),
   searchAll: (q: string, signal?: AbortSignal) => call<{ results: LibraryHit[] }>(`/api/search?q=${encodeURIComponent(q)}`, { signal }).then((r) => r.results),

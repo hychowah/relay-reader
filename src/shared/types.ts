@@ -11,11 +11,18 @@ export type Format = "epub" | "mobi" | "azw3" | "txt" | "pdf";
 export interface TocItem { title: string; depth: number; s: number; o: number }
 export type ReadingState = "new" | "reading" | "done";
 
+/** How far a PDF is with the better text that Relay's agent searches: `pages` counts those read so far, `doubts` the places whose numbers need a look. */
+export interface TranscriptState { state: "none" | "waiting" | "working" | "ready" | "failed"; pages?: number; doubts?: number; reason?: string }
+/** A place whose numbers may have been misread. */
+export interface Doubt { target: string; page: number; name: string; doubt: string }
+
 export interface BookSummary {
   id: string; title: string; author: string; language: string; format: Format; addedAt: number; cover: boolean;
   /** Pages of a PDF, or pages counted from the length of the text, so the number is the same on every device. */
   pages: number; page: number; fraction: number; finished: boolean; state: ReadingState; collections: string[];
   readAt: number | null; device: string | null; marks: number;
+  /** Left out for a book that cannot have a transcript. */
+  transcript?: TranscriptState;
 }
 export interface Progress extends Position { device: string; deviceName: string; at: number }
 export interface BookDetail extends BookSummary {

@@ -9,9 +9,12 @@ read on any device; the page, bookmarks, highlights and notes stay in step.
   marked and copied.
 - **Notes:** highlights in four colours with notes, over several pages of a chapter if you like, and a notebook across all
   books that exports to Markdown.
-- **Relay's agent:** ask about what you read. It searches the open book, then the library, then the
-  web; it turns to a passage, lights it up and explains it. Your own page is kept, and an explanation
+- **Relay's agent:** ask about what you read. To find words it searches the open book, then the library, then
+  the web; it turns to a passage, lights it up and explains it. Your own page is kept, and an explanation
   can be saved as a note. It can also look at a PDF page, for a figure or to check an equation.
+- **Engineering books:** a PDF can be prepared for Relay: the server reads its tables and equations from the pages. Relay
+  then answers a question from the passages that fit it best, with their pages. Numbers that may have been misread are
+  marked, and listed for you to check.
 
 Copy-protected books cannot be opened.
 
@@ -28,8 +31,14 @@ npm start        # builds the page, then serves http://127.0.0.1:3267
 | --- | --- | --- |
 | `PORT`, `HOST` | `3267`, `127.0.0.1` | Where the server listens |
 | `READER_DATA_DIR` | `~/.local/share/relay-reader` | The library: back up this folder |
+| `READER_TOOLS_DIR` | none | The tools that prepare a PDF for Relay (below). Without them the library offers no such thing |
 | `READER_HOSTS` | none | Other host names the reader is reached by, separated by commas |
 | `RELAY_ALLOWED_ORIGINS` | Relay on this computer | Relay addresses allowed to show the reader |
+
+Preparing a PDF needs an NVIDIA graphics card and about 6 GB of its memory. The tools folder holds three things:
+`marker/`, a Python environment with [Marker](https://github.com/datalab-to/marker) (`marker-pdf` 2.2.1); `llama/`,
+llama.cpp with CUDA, such as conda-forge's `llama.cpp`; and `hf/`, where Marker puts its model at the first run.
+Marker's model is free for personal use; read its licence for any other.
 
 The Ask button beside selected text needs a Relay whose app helper has `ask()`. With an older Relay the
 button says to ask in the chat.

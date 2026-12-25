@@ -31,7 +31,7 @@ export class Store {
   }
   close() { this.#db.close(); }
   subscribe(listener: (e: ServerEvent) => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; }
-  #tell(event: ServerEvent) { for (const l of this.#listeners) l(event); }
+  tell(event: ServerEvent) { for (const l of this.#listeners) l(event); }
 
   // Books
   async add(bytes: Uint8Array, name: string): Promise<{ id: string; duplicate: boolean }> {
@@ -49,7 +49,7 @@ export class Store {
     const size = format === "pdf" ? null : pageSize(book.texts.join("").slice(0, 20000));
     this.#db.prepare("INSERT INTO books (id,title,author,language,format,file,added_at,cover,toc,css,vertical,lengths,page_size) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(id, book.title.slice(0, 300), book.author.slice(0, 300), book.language, format, file, Date.now(), book.cover, JSON.stringify(book.toc), book.css, book.vertical ? 1 : 0, JSON.stringify(book.texts.map((t) => t.length)), size);
-    this.#tell({ type: "library" }); return { id, duplicate: false };
+    this.tell({ type: "library" }); return { id, duplicate: false };
   }
   #dir(id: string) { return join(this.dir, "books", id); }
   #row(id: string): Row { const row = this.#db.prepare("SELECT * FROM books WHERE id = ?").get(id) as Row | undefined; if (!row) throw new StoreError(404, "This book is not in the library."); return row; }
@@ -68,9 +68,9 @@ export class Store {
   update(id: string, change: { title?: string; author?: string; finished?: boolean; collections?: string[] }) {
     const row = this.#row(id);
     this.#db.prepare("UPDATE books SET title = ?, author = ?, finished = ?, collections = ? WHERE id = ?").run(change.title?.trim().slice(0, 300) || row.title, change.author?.trim().slice(0, 300) ?? row.author, change.finished === undefined ? row.finished : change.finished ? 1 : 0, change.collections ? JSON.stringify([...new Set(change.collections.map((c) => c.trim().slice(0, 80)).filter(Boolean))]) : row.collections, id);
-    this.#tell({ type: "library" }); return this.#summary(this.#row(id));
+    this.tell({ type: "library" }); return this.#summary(this.#row(id));
   }
-  async remove(id: string) { this.#row(id); this.#db.prepare("DELETE FROM books WHERE id = ?").run(id); this.#content.delete(id); await rm(this.#dir(id), { recursive: true, force: true }); this.#tell({ type: "library" }); }
+  async remove(id: string) { this.#row(id); this.#db.prepare("DELETE FROM books WHERE id = ?").run(id); this.#content.delete(id); await rm(this.#dir(id), { recursive: true, force: true }); this.tell({ type: "library" }); }
   original(id: string) { const row = this.#row(id); return { path: join(this.#dir(id), row.file), format: row.format, name: `${row.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").trim() || "book"}.${row.format}` }; }
   picture(id: string, name: string) { this.#row(id); if (!/^[\w-][\w.-]*$/.test(name)) throw new StoreError(404, "No such picture."); return join(this.#dir(id), "files", name); }
   cover(id: string) { const row = this.#row(id); if (!row.cover) throw new StoreError(404, "This book has no cover."); return this.picture(id, row.cover); }
@@ -107,7 +107,7 @@ export class Store {
     const row = this.#row(id), lengths = JSON.parse(row.lengths) as number[]; if (p.s >= lengths.length) throw new StoreError(400, "That place is not in this book.");
     const at = Math.min(p.at, Date.now()); // A device with a fast clock must not win for ever.
     const r = this.#db.prepare(`INSERT INTO progress (book_id,s,o,device,device_name,at) VALUES (?,?,?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET s=excluded.s,o=excluded.o,device=excluded.device,device_name=excluded.device_name,at=excluded.at WHERE excluded.at >= progress.at`).run(id, p.s, Math.min(p.o, lengths[p.s]), p.device, p.deviceName, at);
-    const progress = this.#progress(id)!; if (r.changes) this.#tell({ type: "progress", bookId: id, progress }); return progress;
+    const progress = this.#progress(id)!; if (r.changes) this.tell({ type: "progress", bookId: id, progress }); return progress;
   }
 
   // Highlights, notes and bookmarks
@@ -123,9 +123,9 @@ export class Store {
     if (note !== before) { if (old && m.noteRev < rev && before && !note.includes(before)) note = before.includes(note) ? before : `${before}\n\n${note}`; rev++; }
     this.#db.prepare(`INSERT INTO marks (id,book_id,kind,s,o,e,color,quote,note,note_rev,area,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET color=excluded.color,note=excluded.note,note_rev=excluded.note_rev,updated_at=excluded.updated_at`)
       .run(id, m.bookId, m.kind, m.s, m.o, m.e, m.color, m.quote, note, rev, m.area ? JSON.stringify(m.area) : null, now, now);
-    this.#tell({ type: "marks", bookId: m.bookId }); return this.#mark(this.#db.prepare("SELECT * FROM marks WHERE id = ?").get(id)!);
+    this.tell({ type: "marks", bookId: m.bookId }); return this.#mark(this.#db.prepare("SELECT * FROM marks WHERE id = ?").get(id)!);
   }
-  removeMark(id: string) { const old = this.#db.prepare("SELECT book_id FROM marks WHERE id = ?").get(id); if (!old) return; this.#db.prepare("UPDATE marks SET deleted = 1, note = '', quote = '', updated_at = ? WHERE id = ?").run(Date.now(), id); this.#tell({ type: "marks", bookId: old.book_id as string }); }
+  removeMark(id: string) { const old = this.#db.prepare("SELECT book_id FROM marks WHERE id = ?").get(id); if (!old) return; this.#db.prepare("UPDATE marks SET deleted = 1, note = '', quote = '', updated_at = ? WHERE id = ?").run(Date.now(), id); this.tell({ type: "marks", bookId: old.book_id as string }); }
   notebook(bookId?: string) {
     const books = new Map(this.list().map((b) => [b.id, b])); const groups = new Map<string, { book: BookSummary; marks: (Mark & { page: number; chapter: string })[] }>();
     for (const m of this.marks(bookId)) { if (m.kind !== "highlight") continue; const book = books.get(m.bookId)!; const row = this.#row(m.bookId); const g = groups.get(m.bookId) ?? { book, marks: [] }; g.marks.push({ ...m, page: this.#pager(row).pageOf(m), chapter: chapterAt(JSON.parse(row.toc), m)?.title ?? "" }); groups.set(m.bookId, g); }
@@ -134,5 +134,5 @@ export class Store {
   markdown(bookId?: string) { return this.notebook(bookId).map(({ book, marks }) => { let chapter = ""; return `# ${book.title}\n${book.author ? `\n${book.author}\n` : ""}${marks.map((m) => { const head = m.chapter !== chapter ? `\n## ${chapter = m.chapter}\n` : ""; return `${head}\n> ${m.area && !m.quote ? "Figure" : m.quote.replace(/\s*\n\s*/g, " ")}\n>\n> p. ${m.page}\n${m.note ? `\n${m.note}\n` : ""}`; }).join("")}`; }).join("\n"); }
 
   prefs(): Prefs { const r = this.#db.prepare("SELECT value FROM prefs WHERE id = 1").get(); return { ...DEFAULT_PREFS, ...(r ? JSON.parse(r.value as string) : {}) }; }
-  setPrefs(change: Partial<Prefs>) { const prefs = { ...this.prefs(), ...change }; this.#db.prepare("INSERT INTO prefs (id, value) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value").run(JSON.stringify(prefs)); this.#tell({ type: "prefs", prefs }); return prefs; }
+  setPrefs(change: Partial<Prefs>) { const prefs = { ...this.prefs(), ...change }; this.#db.prepare("INSERT INTO prefs (id, value) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value").run(JSON.stringify(prefs)); this.tell({ type: "prefs", prefs }); return prefs; }
 }

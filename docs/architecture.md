@@ -25,6 +25,7 @@ instead (`"12@86,51,213,43"`; `Target` in `types.ts`).
 | `src/server/pdf.ts` | pdf.js on the server: a page's text with its boxes, contents, and pictures of pages |
 | `src/server/import/` | One file for each format, and `clean.ts`, the only place that decides which markup is safe |
 | `src/server/store.ts` | SQLite and the book files; the rules for the latest page and for notes changed twice |
+| `src/server/transcript/` | The better text of a prepared PDF. `marker.ts` is the only file that knows the tool that reads the pages; `build.ts` turns its output into items and passages and checks the numbers; `transcripts.ts` keeps and searches them; `queue.ts` starts `worker.ts`, a process that makes one book's transcript |
 | `src/server/app.ts` | The page's API, live events and safety headers |
 | `src/server/relay.ts` | What Relay's agent can read, and its instructions |
 | `src/client/surface.ts` | What the reader needs from a page of either kind, and the agent's light |
@@ -46,6 +47,7 @@ instead (`"12@86,51,213,43"`; `Target` in `types.ts`).
   version. Other behaviour they share gets its own file in `src/client/`, as `gestures.ts` is.
 - **A panel or tool around the page:** its own file in `src/client/reader/`. State with its own rules gets its
   own file too, instead of more state in `Reader.tsx`.
+- **Another tool that reads pages, or a change in what it writes:** `marker.ts`, which gives `build.ts` the same blocks.
 - **A new screen:** its own folder in `src/client/`, opened by `App.tsx`.
 - **A call to the server:** a route in `app.ts` and a function in `src/client/api.ts`. What the agent may read goes
   in `src/server/relay.ts`.
@@ -78,6 +80,14 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
 - **One renderer.** pdf.js draws the page the user sees and the picture the agent gets, so a box names the same place
   in both: points from the top left of the page as the user sees it. Only pictures from `src/server/pdf.ts` turn a
   page that is printed sideways; it turns their boxes back.
+- **Two texts of a prepared PDF.** The text the PDF stores owns every place: highlights, search on the page and the page
+  itself use only that one. The transcript is for Relay's agent. It points into the stored text where it can and at a box
+  on the page where it cannot, so it can be made again, or deleted, and nothing the user marked moves.
+- **A misread number is worse than none.** `build.ts` compares each item's numbers with those the PDF stores in the same box.
+  The item keeps what was read, with the difference as its `doubt`; nothing is corrected by guessing.
+- **What a tool wrote is kept** in `transcripts/<book>/`, 40 pages a file, as it came. Reading a book takes an hour, so work that
+  stopped goes on after the last file, and after a change to
+  `build.ts` a `POST` to `/api/books/<id>/transcript` builds a prepared book again from those files.
 - **Whose page it is.** Only turning a page moves the saved place. A page the agent opens never does,
   until "Read from here". A link, search hit or chapter counts once the user reads on from it.
 - **Two devices.** The latest page read wins. A device in use is offered the newer page, never moved.

@@ -8,12 +8,14 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import { streamSSE } from "hono/streaming";
-import { COLORS, type Area, type MarkInput, type Prefs, type Progress } from "../shared/types.ts";
+import { COLORS, type Area, type Doubt, type MarkInput, type Prefs, type Progress } from "../shared/types.ts";
 import { ImportError } from "./import/index.ts";
 import { relayRoutes } from "./relay.ts";
 import { StoreError, type Store } from "./store.ts";
+import type { TranscriptQueue } from "./transcript/queue.ts";
+import type { Transcripts } from "./transcript/transcripts.ts";
 
-export interface AppOptions { store: Store; clientDir: string; relayOrigins: string[]; hosts?: string[]; maxBytes?: number }
+export interface AppOptions { store: Store; transcripts: Transcripts; queue: TranscriptQueue; clientDir: string; relayOrigins: string[]; hosts?: string[]; maxBytes?: number }
 const TYPES: Record<string, string> = { ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".html": "text/html", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".wasm": "application/wasm", ".pdf": "application/pdf", ".epub": "application/epub+zip", ".txt": "text/plain; charset=utf-8" };
 const ipHost = /^(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:.]+\]|localhost)$/i;
 
@@ -31,7 +33,7 @@ function prefs(b: Record<string, unknown>): Partial<Prefs> {
   return { ...one("theme", "paper", "sepia", "dusk", "black"), ...one("font", "charter", "palatino", "sans"), ...one("chineseFont", "song", "hei", "kai") };
 }
 
-export function createApp({ store, clientDir, relayOrigins, hosts = [], maxBytes = 500 * 1024 * 1024 }: AppOptions) {
+export function createApp({ store, transcripts, queue, clientDir, relayOrigins, hosts = [], maxBytes = 500 * 1024 * 1024 }: AppOptions) {
   const app = new Hono(); const known = new Set(hosts.map((h) => h.toLowerCase()));
   const sameOrigin = (c: Context, origin: string) => { try { return new URL(origin).host === c.req.header("host"); } catch { return false; } };
   app.use("*", compress()); // A phone away from home reads over a slow link.
@@ -60,13 +62,15 @@ export function createApp({ store, clientDir, relayOrigins, hosts = [], maxBytes
     c.header("Cache-Control", "no-cache"); return c.html(await readFile(join(clientDir, "index.html"), "utf8"));
   };
   app.get("/", (c) => page(c));
-  relayRoutes(app, store, (c) => { const parent = c.req.query("parentOrigin"); return parent && relayOrigins.includes(parent) && c.req.query("token") ? page(c, parent) : c.json({ error: "This Relay address is not configured. Add it to RELAY_ALLOWED_ORIGINS." }, 403); });
+  relayRoutes(app, store, transcripts, (c) => { const parent = c.req.query("parentOrigin"); return parent && relayOrigins.includes(parent) && c.req.query("token") ? page(c, parent) : c.json({ error: "This Relay address is not configured. Add it to RELAY_ALLOWED_ORIGINS." }, 403); });
 
-  app.get("/api/books", (c) => c.json({ books: store.list() }));
+  app.get("/api/books", (c) => c.json({ books: store.list().map((b) => ({ ...b, transcript: queue.state(b.id) ?? undefined })) }));
   app.post("/api/books", bodyLimit({ maxSize: maxBytes, onError: (c) => c.json({ error: `This file is larger than ${Math.round(maxBytes / 1048576)} MB.` }, 413) }), async (c) => { const name = (c.req.query("name") ?? "book").split(/[\\/]/).at(-1)!.slice(0, 200); return c.json(await store.add(new Uint8Array(await c.req.arrayBuffer()), name)); });
   app.get("/api/books/:id", (c) => c.json(store.book(c.req.param("id"))));
   app.patch("/api/books/:id", async (c) => { const b = await body(c); return c.json(store.update(c.req.param("id"), { ...(b.title !== undefined ? { title: text(b.title, "title", 300) } : {}), ...(b.author !== undefined ? { author: text(b.author, "author", 300) } : {}), ...(typeof b.finished === "boolean" ? { finished: b.finished } : {}), ...(Array.isArray(b.collections) ? { collections: b.collections.slice(0, 50).map((x: unknown) => text(x, "collections", 80)) } : {}) })); });
-  app.delete("/api/books/:id", async (c) => { await store.remove(c.req.param("id")); return c.json({ ok: true }); });
+  app.delete("/api/books/:id", async (c) => { const { id } = store.book(c.req.param("id")); await queue.remove(id); await store.remove(id); return c.json({ ok: true }); });
+  app.post("/api/books/:id/transcript", (c) => { queue.request(c.req.param("id")); return c.json({ ok: true }); });
+  app.get("/api/books/:id/doubts", (c) => { const { id } = store.book(c.req.param("id")); return c.json({ doubts: transcripts.doubts(id).map((i): Doubt => ({ target: i.target, page: i.page, name: i.label ?? i.headings.at(-1) ?? `Page ${i.page}`, doubt: i.doubt! })) }); });
   // A book's content never changes under its id, so the page may keep it.
   const keep = { "Cache-Control": "private, max-age=31536000, immutable" };
   app.get("/api/books/:id/sections/:s", (c) => c.json({ html: store.section(c.req.param("id"), Number(c.req.param("s"))) }, 200, keep));

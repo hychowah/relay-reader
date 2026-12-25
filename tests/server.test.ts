@@ -8,12 +8,14 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { createApp } from "../src/server/app.ts";
 import { openPdf } from "../src/server/pdf.ts";
 import { Store } from "../src/server/store.ts";
+import { TranscriptQueue } from "../src/server/transcript/queue.ts";
+import { Transcripts } from "../src/server/transcript/transcripts.ts";
 import type { BookDetail, Hit, Mark, Progress } from "../src/shared/types.ts";
 import { epub, paperPage, pdf } from "./fixtures.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "reader-test-")); const store = new Store(dir);
-after(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
-const parent = "http://127.0.0.1:3250"; const app = createApp({ store, clientDir: dir, relayOrigins: [parent] });
+const dir = mkdtempSync(join(tmpdir(), "reader-test-")); const store = new Store(dir), transcripts = new Transcripts(dir);
+after(() => { store.close(); transcripts.close(); rmSync(dir, { recursive: true, force: true }); });
+const parent = "http://127.0.0.1:3250"; const app = createApp({ store, transcripts, queue: new TranscriptQueue(store, transcripts), clientDir: dir, relayOrigins: [parent] });
 const H = { host: "127.0.0.1:3267", origin: "http://127.0.0.1:3267" };
 const send = async (path: string, method = "GET", body?: unknown, headers: Record<string, string> = H) => app.request(path, { method, headers, body: body === undefined ? undefined : body instanceof Uint8Array ? body as BodyInit : JSON.stringify(body) });
 const get = async <T>(path: string) => { const r = await send(path); assert.equal(r.status, 200, `${path}: ${await r.clone().text()}`); return await r.json() as T; };
@@ -80,7 +82,7 @@ test("the agent sees a page as it is printed, turned upright, and a part of it l
   assert.match((await relay("book.picture", { bookId: book.id })).message!, /Only a PDF/); assert.match((await relay("book.picture", { bookId: p.id, target: "9@1,1,5,5" })).message!, /pages 1 to 2/);
   // Ink on the upright picture, where row 3 is, leads back to row 3 on the page.
   const file = await openPdf(bytes); try {
-    const page = await file.page(1), row = page.runs[3].area, picture = await loadImage(Buffer.from(await page.draw({ side: 792, type: "png" }))), c = createCanvas(792, 612).getContext("2d"); c.drawImage(picture, 0, 0);
+    const page = await file.page(1), row = page.runs[3].area, picture = await loadImage(Buffer.from((await page.draw({ side: 792, type: "png" })).data)), c = createCanvas(792, 612).getContext("2d"); c.drawImage(picture, 0, 0);
     const box = { x: 92, y: row.x, w: Math.round(row.h), h: Math.round(row.w) }, ink = c.getImageData(box.x, box.y, box.w, box.h).data.filter((v, i) => i % 4 === 0 && v < 128).length; assert.ok(ink > 100, `ink ${ink}`);
     const back = page.fromPicture({ x: box.x / 792, y: box.y / 612, w: box.w / 792, h: box.h / 612 }); for (const k of ["x", "y", "w", "h"] as const) assert.ok(Math.abs(back[k] - row[k]) < 1, `${k}: ${back[k]} for ${row[k]}`);
   } finally { await file.close(); }

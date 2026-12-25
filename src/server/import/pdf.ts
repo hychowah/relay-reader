@@ -11,7 +11,7 @@ export async function importPdf(bytes: Uint8Array, name: string): Promise<Import
   const pdf = await openPdf(bytes);
   try {
     const first = await pdf.page(0), texts = [first.text]; for (let s = 1; s < pdf.pages; s++) texts.push((await pdf.page(s)).text);
-    const { title, author, language } = pdf.info, cover = await first.draw({ side: 480 * Math.max(1, first.h / first.w), type: "jpeg" }).catch(() => null);
+    const { title, author, language } = pdf.info, cover = await first.draw({ side: 480 * Math.max(1, first.h / first.w), type: "jpeg" }).then((p) => p.data, () => null);
     return { title: title && !/^(untitled|microsoft word|.*\.(docx?|tex|dvi|indd))/i.test(title) ? title : printedTitle(first) || name.replace(/\.pdf$/i, ""), author, language, vertical: false, html: [], texts, toc: await pdf.contents(), css: "", files: new Map(cover ? [["cover.jpg", cover]] : []), cover: cover ? "cover.jpg" : null };
   } finally { await pdf.close(); }
 }

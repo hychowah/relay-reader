@@ -34,3 +34,5 @@ export const paperPage = (n: number) => [
   ...Array.from({ length: 40 }, (_, i) => ({ x: 318, y: 130 + i * 13, text: `Right ${n}.${i} the wind stirs only the upper part here` })),
   { x: 303, y: 750, text: String(n) },
 ];
+/** What Marker writes for some pages: blocks of [page, type, box in points as left, top, right, bottom, HTML]. */
+export const marked = (blocks: [number, string, [number, number, number, number], string][], pages = 40) => JSON.stringify({ page_info: Object.fromEntries(Array.from({ length: pages }, (_, p) => [p, { bbox: [0, 0, 612, 792] }])), blocks: blocks.map(([page, type, bbox, html], i) => ({ id: `/page/${page}/${type}/${i}`, block_type: type, html, bbox, page: 99 })) });
