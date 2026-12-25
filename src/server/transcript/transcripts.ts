@@ -6,13 +6,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { targetId } from "../../shared/text.ts";
 import type { Target } from "../../shared/types.ts";
-import { labelKey, mentions, unmarked, type Item, type Transcript } from "./build.ts";
+import type { Item, Transcript } from "./build.ts";
 
-/** An item as the agent gets it. `page` counts the PDF's pages from 1; `printedPage` is the number printed on it. */
-export interface Shown extends Pick<Item, "kind" | "headings" | "label" | "text" | "target" | "doubt"> { page: number; printedPage: string | null }
+/** An item as it is given back. `page` counts the PDF's pages from 1. */
+export interface Shown extends Omit<Item, "s" | "o"> { page: number }
 export interface Found { bookId: string; items: Shown[] }
-/** Where a table, figure or equation stands that some items point to. */
-export interface Reference { label: string; target: string; page: number }
 
 /** Words as the index holds them: every Chinese character is one. */
 const spaced = (text: string) => text.normalize("NFKC").replace(/\p{Script=Han}/gu, " $& ");
@@ -27,7 +25,7 @@ export class Transcripts {
   constructor(dataDir: string) {
     const dir = join(dataDir, "transcripts"); mkdirSync(dir, { recursive: true }); this.#db = new DatabaseSync(join(dir, "index.sqlite"));
     this.#db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000;
-      CREATE TABLE IF NOT EXISTS items (book_id TEXT NOT NULL, n INTEGER NOT NULL, s INTEGER NOT NULL, o INTEGER NOT NULL, kind TEXT NOT NULL, headings TEXT NOT NULL, label TEXT, key TEXT, text TEXT NOT NULL, target TEXT NOT NULL, doubt TEXT, printed TEXT, PRIMARY KEY (book_id, n)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS items (book_id TEXT NOT NULL, n INTEGER NOT NULL, s INTEGER NOT NULL, o INTEGER NOT NULL, kind TEXT NOT NULL, headings TEXT NOT NULL, label TEXT, text TEXT NOT NULL, target TEXT NOT NULL, printed TEXT, refers TEXT NOT NULL, doubt TEXT, PRIMARY KEY (book_id, n)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS passages (id INTEGER PRIMARY KEY, book_id TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(text, content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2');`);
   }
@@ -39,13 +37,13 @@ export class Transcripts {
   doubtful(bookId: string): number | null { const { items, places } = this.#db.prepare("SELECT count(*) AS items, count(DISTINCT CASE WHEN doubt IS NOT NULL THEN target END) AS places FROM items WHERE book_id = ?").get(bookId) as { items: number; places: number }; return items ? places : null; }
 
   /** Puts a book's transcript in place of the one before it, all at once. */
-  save(bookId: string, { items, passages, printed }: Transcript) {
+  save(bookId: string, { items, passages }: Transcript) {
     this.#db.exec("BEGIN IMMEDIATE");
     try {
       this.#clear(bookId);
       const item = this.#db.prepare("INSERT INTO items VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"), passage = this.#db.prepare("INSERT INTO passages (book_id, first, last) VALUES (?,?,?)"), words = this.#db.prepare("INSERT INTO words (rowid, text) VALUES (?,?)");
-      items.forEach((i, n) => item.run(bookId, n, i.s, i.o, i.kind, JSON.stringify(i.headings), i.label, i.label && labelKey(i.label), i.text, i.target, i.doubt, printed[i.s]));
-      for (const { from, to } of passages) { const { lastInsertRowid } = passage.run(bookId, from, to); words.run(lastInsertRowid, spaced([...items[from].headings, ...items.slice(from, to + 1).map((i) => unmarked(i.text))].join("\n"))); }
+      items.forEach((i, n) => item.run(bookId, n, i.s, i.o, i.kind, JSON.stringify(i.headings), i.label, i.text, i.target, i.printedPage, JSON.stringify(i.refersTo), i.doubt));
+      for (const { from, to, words: said } of passages) { const { lastInsertRowid } = passage.run(bookId, from, to); words.run(lastInsertRowid, spaced(said)); }
       this.#db.exec("COMMIT");
     } catch (error) { this.#db.exec("ROLLBACK"); throw error; }
   }
@@ -53,7 +51,7 @@ export class Transcripts {
   #clear(bookId: string) { this.#db.prepare("DELETE FROM words WHERE rowid IN (SELECT id FROM passages WHERE book_id = ?)").run(bookId); for (const t of ["passages", "items"]) this.#db.prepare(`DELETE FROM ${t} WHERE book_id = ?`).run(bookId); }
 
   #items(bookId: string, from: number, to: number): Shown[] {
-    return this.#db.prepare("SELECT * FROM items WHERE book_id = ? AND n BETWEEN ? AND ? ORDER BY n").all(bookId, from, to).map((r) => ({ page: r.s as number + 1, printedPage: r.printed, kind: r.kind, headings: JSON.parse(r.headings as string), label: r.label, text: r.text, target: r.target, doubt: r.doubt }) as Shown);
+    return this.#db.prepare("SELECT * FROM items WHERE book_id = ? AND n BETWEEN ? AND ? ORDER BY n").all(bookId, from, to).map((r) => ({ page: r.s as number + 1, printedPage: r.printed, kind: r.kind, headings: JSON.parse(r.headings as string), label: r.label, text: r.text, target: r.target, refersTo: JSON.parse(r.refers as string), doubt: r.doubt }) as Shown);
   }
   /** The passages that answer a question best, from one book or from all. Async, because ranking may come to need more than the words. */
   async search(question: string, bookId: string | undefined, limit: number): Promise<Found[]> {
@@ -69,11 +67,6 @@ export class Transcripts {
     if (typeof first !== "number") return { items: [], next: null };
     const items: Shown[] = []; let left = chars; for (const item of this.#items(bookId, first, first + 400)) { if (items.length && item.text.length > left) return { items, next: first + items.length }; items.push(item); left -= item.text.length; }
     return { items, next: this.#items(bookId, first + items.length, first + items.length).length ? first + items.length : null };
-  }
-  /** The tables, figures and equations that some items name and that are not among them. */
-  references(bookId: string, items: Shown[]): Reference[] {
-    const here = new Set(items.map((i) => i.target)), find = this.#db.prepare("SELECT label, target, s FROM items WHERE book_id = ? AND key = ? ORDER BY n LIMIT 1");
-    return [...new Set(items.flatMap((i) => mentions(i.text)))].flatMap((key) => { const r = find.get(bookId, key); return r && !here.has(r.target as string) ? [{ label: r.label as string, target: r.target as string, page: r.s as number + 1 }] : []; }).slice(0, 12);
   }
   /** The items whose numbers need a look at the page. */
   doubts(bookId: string): Shown[] { return this.#db.prepare("SELECT min(n) AS n FROM items WHERE book_id = ? AND doubt IS NOT NULL GROUP BY target ORDER BY n").all(bookId).flatMap((r) => this.#items(bookId, r.n as number, r.n as number)); }

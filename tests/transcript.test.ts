@@ -23,20 +23,26 @@ const relay = async (operation: string, args: unknown) => JSON.parse(await (awai
 
 test("a number that was misread, or not read, is doubtful; stored cells that run together are not", async () => {
   const line = (y: number, text: string) => ({ x: 60, y, text }), t = (y: number, html: string): Blocks[number] => [0, "Table", [50, y - 20, 300, y + 10], html];
-  const { items } = await transcript([[line(100, "100 4 6.9"), line(200, "80120 2. 5"), line(300, "Wear limit"), line(400, "t = 0.262 d"), line(500, "ratio 2.5"), line(600, "Limit 6.9 mm")]], [t(100, table([["d", "m", "bb"], ["100", "4", "7.9"]])), t(200, table([["a", "b", "c"], ["80", "120", "2.5"]])), t(300, table([["m", "limit"], ["2", "0.2"], ["8", "0.4"]])), t(400, "<p>t = d</p>"), t(500, "<p>ratio 2-5</p>"), [0, "Text", [50, 580, 300, 610], '<p>Limit 9 mm <img src="x"/></p>']]);
+  const { items } = await transcript([[line(100, "100 4 6.9"), line(200, "80120 2. 5"), line(300, "Wear limit"), line(400, "t = 0.262 d"), line(500, "ratio 2.5"), line(600, "Limit 6.9 mm"), line(700, "0.03 0.002")]], [t(100, table([["d", "m", "bb"], ["100", "4", "7.9"]])), t(200, table([["a", "b", "c"], ["80", "120", "2.5"]])), t(300, table([["m", "limit"], ["2", "0.2"], ["8", "0.4"]])), t(400, "<p>t = d</p>"), t(500, "<p>ratio 2-5</p>"), [0, "Text", [50, 580, 300, 610], '<p>Limit 9 mm <img src="x"/></p>'], t(700, table([["Limit", '<img src="x"/>'], ["0.03", ""]]))]);
   assert.deepEqual(items.map((i) => i.doubt), ["7.9 is not in the PDF's own text here. 6.9 is in the PDF's own text here but was not read.", null, "The PDF holds this mostly as a picture, so its numbers could not be checked.",
-    "0.262 is in the PDF's own text here but was not read.", "2, 5 are not in the PDF's own text here. 2.5 is in the PDF's own text here but was not read.", "9 is not in the PDF's own text here."]);
+    "0.262 is in the PDF's own text here but was not read.", "2, 5 are not in the PDF's own text here. 2.5 is in the PDF's own text here but was not read.", "9 is not in the PDF's own text here.", "0.002 is in the PDF's own text here but was not read."]);
+});
+
+test("a rare Chinese character that was read as a common one is put right, and nothing else is changed", async () => {
+  const file = await openPdf(pdf([[]])), page = await file.page(0); await file.close(); const runs = ["剃齿刀磨损严重", "珩齿", "切削用量减小", "大齿轮硬度高小齿轮硬度低"].map((str, i) => ({ o: i * 10, e: i * 10 + str.length, str, area: { x: 60, y: 60 + i * 18, w: 90, h: 12 }, turn: 0 }));
+  const { items } = build(blocksOf(marked([[0, "Table", [50, 50, 300, 130], table([["原因", "加工"], ["削齿刀磨损严重", "琢齿"], ["切削用量减小", "上偏差"], ["小齿轮硬度高小齿轮硬度低", ""]])]]), 0), [{ ...page, runs }], []);
+  assert.equal(items[0].text, "<table><tr><th>原因<th>加工<tr><td>剃齿刀磨损严重<td>珩齿<tr><td>切削用量减小<td>上偏差<tr><td>大齿轮硬度高小齿轮硬度低<td></table>", "削 stays where the PDF has it too, and of two 小 only the wrong one changes");
 });
 
 test("each title joins its own table or figure, and a table that goes on keeps its title", async () => {
   const { items } = await transcript([[], [{ x: 420, y: 48, text: "(continued)" }]], [
     [0, "TableGroup", [50, 50, 500, 200], `<p>TABLE 5.2 (CONTINUED)<br/>Terms</p>${table([["Term"], ["Lead"]])}<p>Table 5.3 Teeth</p>`], [0, "Table", [50, 210, 500, 300], table([["Teeth"], ["17"]])],
-    [0, "Diagram", [50, 310, 200, 400], `<p><img src="x" alt="A gear with 40 teeth > 30, drawn by a model"/></p>`], [0, "Caption", [50, 405, 200, 420], "<p>Figure 5.1 Undercut</p>"], [0, "Text", [50, 430, 500, 460], "<p>Figure 5.1 shows the undercut of a small pinion.</p>"],
-    [0, "TableGroup", [50, 500, 500, 700], `<p>表 1-5 磨损量</p><p>单位: mm</p>${table([["模数"], ["2"]])}`], [1, "Text", [400, 40, 500, 50], ""], [1, "SectionHeader", [50, 50, 300, 58], "<h2>2. 大模数</h2>"], [1, "Table", [50, 60, 500, 300], table([["模数"], ["8"]])],
+    [0, "Diagram", [50, 310, 200, 400], `<p><img src="x" alt="A gear with 40 teeth > 30, drawn by a model"/></p>`], [0, "Caption", [50, 405, 200, 420], "<p>Figure 5.1 Undercut</p>"], [0, "Text", [50, 430, 500, 460], "<p>Figure 5.1 shows the undercut of a small pinion.</p>"], [0, "Text", [50, 430, 500, 460], "<p>Figure 5.1 shows the undercut, read twice.</p>"],
+    [0, "Caption", [50, 470, 500, 480], "<p>Table 5.4 Keyways</p>"], [0, "Diagram", [50, 481, 500, 490], '<p><img src="y"/></p>'], [0, "TableGroup", [50, 491, 500, 498], table([["Slot"], ["9"]])], [0, "TableGroup", [50, 500, 500, 700], `<p>表 1-5 磨损量</p><p>单位: mm</p>${table([["模数"], ["2"]])}`], [1, "Text", [400, 40, 500, 50], ""], [1, "SectionHeader", [50, 50, 300, 58], "<h2>2. 大模数</h2>"], [1, "Table", [50, 60, 500, 300], table([["模数"], ["8"]])],
     [1, "Text", [50, 310, 500, 340], "<p>Other limits follow in the two tables below.</p>"], [1, "Table", [50, 350, 500, 400], table([["d"], ["3"]])], [1, "Table", [50, 410, 500, 460], table([["d"], ["4"]])],
   ]);
-  assert.deepEqual(items.map((i) => [i.kind, i.label]), [["table", "Table 5.2"], ["table", "Table 5.3"], ["figure", "Figure 5.1"], ["text", null], ["table", "表 1-5"], ["heading", null], ["table", "表 1-5"], ["text", null], ["table", null], ["table", null]]);
-  assert.match(items[4].text, /^表 1-5 磨损量\n单位: mm\n<table>/); assert.match(items[6].text, /^表 1-5 磨损量 \(continued\)\n<table>/); assert.equal(items[2].text, "Figure 5.1 Undercut"); assert.equal(items[2].target, "0@50,310,150,110");
+  assert.deepEqual(items.map((i) => [i.kind, i.label]), [["table", "Table 5.2"], ["table", "Table 5.3"], ["figure", "Figure 5.1"], ["text", null], ["figure", null], ["table", "Table 5.4"], ["table", "表 1-5"], ["heading", null], ["table", "表 1-5"], ["text", null], ["table", null], ["table", null]]);
+  assert.match(items[6].text, /^表 1-5 磨损量\n单位: mm\n<table>/); assert.match(items[8].text, /^表 1-5 磨损量 \(continued\)\n<table>/); assert.equal(items[2].text, "Figure 5.1 Undercut"); assert.deepEqual([items[1].target, items[2].target], ["0@50,210,451,90", "0@50,310,150,110"], "a title that was cut from the table before does not add that table to its own");
   assert.doesNotMatch(JSON.stringify(items), /drawn by a model/, "words a tool made up about a picture are not the book's");
 });
 
@@ -45,24 +51,24 @@ test("a long table is cut between whole rows, and each part has the title, the h
   const { items, passages } = await transcript([[]], [[0, "TableGroup", [50, 50, 500, 700], `<p>Table 3.1 Sizes</p><table><tr><th>Size</th><th>Part</th></tr>${rows}</table><p>Note: all in mm.</p>`]]);
   assert.ok(items.length > 2 && passages.length === items.length); for (const { text, label } of items) { assert.equal(label, "Table 3.1"); assert.match(text, /^Table 3\.1 Sizes\n<table><tr><th>Size<th>Part<tr><td rowspan=2>[\s\S]*<td>half \d+<\/table>\nNote: all in mm\.$/); }
   assert.equal(items.flatMap((i) => i.text.match(/whole \d+/g)!).length, 150, "no row is lost or said twice");
-  const { id } = await store.add(pdf([[{ x: 60, y: 100, text: "Table 3.1 Sizes" }]]), "sizes.pdf"); transcripts.save(id, { items: [...items, { ...items[0], kind: "text", label: null, target: "0:0-15", text: "After the table" }], passages, printed: [null] });
+  const { id } = await store.add(pdf([[{ x: 60, y: 100, text: "Table 3.1 Sizes" }]]), "sizes.pdf"); transcripts.save(id, { items: [...items, { ...items[0], kind: "text", label: null, target: "0:0-15", text: "After the table" }], passages });
   const read: string[] = []; for (let from: string | null = "0:0"; from && read.length < 100;) { const page: { passages: { text: string }[]; next: string | null } = (await relay("book.read", { bookId: id, from, chars: 2000 })).result.data; read.push(...page.passages.map((p) => p.text)); from = page.next; } assert.deepEqual(read, [...items.map((i) => i.text), "After the table"], "reading on passes through the parts and the end of the table"); transcripts.remove(id); await store.remove(id);
 });
 
 test("a passage keeps an equation with the words before and after it", async () => {
-  const words = (n: number, w: string) => `<p>${Array(n).fill(w).join(" ")}</p>`, box: [number, number, number, number] = [50, 50, 500, 100];
-  const { items, passages } = await transcript([[]], [[0, "Text", box, words(200, "before")], [0, "Text", box, words(40, "The shaving time is")], [0, "Equation", box, '<math display="block">t = 0.262 d \\quad (10.19)</math>'], [0, "Text", box, words(20, "where d is the diameter")], [0, "Text", box, words(300, "after")]]);
+  const words = (n: number, w: string) => `<p>${Array(n).fill(w).join(" ")}</p>`, box = (n: number): [number, number, number, number] => [50, n * 100, 500, n * 100 + 90];
+  const { items, passages } = await transcript([[]], [[0, "Text", box(1), words(200, "before")], [0, "Text", box(2), words(40, "The shaving time is")], [0, "Equation", box(3), '<math display="block">t = 0.262 d \\quad (10.19)</math>'], [0, "Text", box(4), words(20, "where d is the diameter")], [0, "Text", box(5), words(300, "after")]]);
   assert.equal(items[2].label, "(10.19)"); assert.ok(passages.some(({ from, to }) => from <= 1 && to >= 3), JSON.stringify(passages));
 });
 
 test("the agent asks the books, reads on, and gets a place to show for every item", async () => {
-  const novel = await store.add(epub(), "pond.epub"); assert.match((await relay("library.search", { query: "undercut" })).message!, /No book is prepared/);
+  const novel = await store.add(epub(), "pond.epub"); assert.match((await relay("library.ask", { query: "undercut" })).message!, /No book is prepared/);
   const bytes = pdf([[{ x: 60, y: 100, text: "Undercutting weakens the tooth, see Table 5.3." }, { x: 300, y: 760, text: "- 27 -" }], [{ x: 60, y: 100, text: "Hob wear" }], [{ x: 60, y: 60, text: "Table 5.3 Teeth 17 20" }]]), { id } = await store.add(bytes, "gears.pdf"), file = await openPdf(bytes), pages = [await file.page(0), await file.page(1), await file.page(2)]; await file.close();
   transcripts.save(id, build(blocksOf(marked([[0, "Text", [50, 85, 400, 105], "<p>Undercutting weakens the tooth, see Table 5.3.</p>"], [0, "PageFooter", [50, 750, 400, 770], ""], [1, "SectionHeader", [50, 40, 400, 60], "<h2>滚刀磨损</h2>"], [1, "Text", [50, 85, 400, 105], "<p>精滚刀的极限磨损量为 0.2 mm。</p>"], [2, "TableGroup", [50, 40, 400, 200], `<p>Table 5.3 Teeth</p>${table([["Teeth", "Angle"], ["17", "20"]])}`]]), 0), pages, [{ title: "Design", depth: 0, s: 0, o: 0 }, { title: "Undercut", depth: 1, s: 0, o: 0 }]));
-  const { passages: [first] } = (await relay("library.search", { query: "how do I avoid an undercut tooth?" })).result.data; assert.deepEqual([first.bookId, first.chapter, first.items[0].page, first.items[0].printedPage, first.items[0].target], [id, "Design > Undercut", 1, "27", "0:0-46"]); assert.deepEqual(first.refersTo, [{ label: "Table 5.3", target: "2@50,40,350,160", page: 3 }]);
-  assert.equal((await relay("library.search", { query: "滚刀磨损到多少", limit: 1 })).result.data.passages[0].chapter, "Design > Undercut > 滚刀磨损");
+  const { passages: [first] } = (await relay("library.ask", { query: "how do I avoid an undercut tooth?" })).result.data; assert.deepEqual([first.bookId, first.chapter, first.items[0].page, first.items[0].printedPage, first.items[0].target], [id, "Design > Undercut", 1, "27", "0:0-46"]); assert.deepEqual(first.items[0].refersTo, [{ label: "Table 5.3", target: "2@50,40,350,160", page: 3 }]);
+  assert.equal((await relay("library.ask", { query: "滚刀磨损到多少", limit: 1 })).result.data.passages[0].chapter, "Design > Undercut > 滚刀磨损");
   const read = (await relay("book.read", { bookId: id, from: "2@50,40,350,160" })).result.data; assert.match(read.passages[0].text, /<tr><td>17<td>20/); assert.equal(read.next, null);
-  assert.deepEqual((await relay("library.list", {})).result.data.books.map((b: any) => [b.bookId === id, b.searchable]).sort(), [[false, false], [true, true]]); assert.match((await relay("library.search", { query: "pond", bookId: novel.id })).message!, /This book is not prepared/);
+  assert.deepEqual((await relay("library.list", {})).result.data.books.map((b: any) => [b.bookId === id, b.prepared]).sort(), [[false, false], [true, true]]); assert.match((await relay("library.ask", { query: "pond", bookId: novel.id })).message!, /This book is not prepared/);
   const gone = await app.request(`/api/books/${encodeURIComponent("../books")}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(gone.status, 404); assert.ok(existsSync(join(dir, "books")), "a name that is no book deletes nothing");
   await app.request(`/api/books/${id}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(transcripts.books().size, 0, "a deleted book leaves no transcript");
 });

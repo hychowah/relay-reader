@@ -14,8 +14,11 @@ const KINDS: Record<string, Block["kind"]> = { SectionHeader: "heading", ListGro
 /** The blocks of one batch of Marker's "chunks" output, whose first page is the book's page `first`. */
 export function blocksOf(json: string, first: number): Block[] {
   const { blocks, page_info: sizes } = JSON.parse(json) as { blocks: { id: string; block_type: string; html: string; bbox: number[] }[]; page_info: Record<string, { bbox: number[] }> };
-  return blocks.map(({ id, block_type, html, bbox: [x0, y0, x1, y1] }) => {
+  const seen = new Set<string>();
+  return blocks.flatMap(({ id, block_type, html, bbox: [x0, y0, x1, y1] }) => {
     const page = Number(id.split("/")[2]), [, , w, h] = sizes[page].bbox; // The block's own `page` is not a page number.
+    // It sometimes reads the same blocks of a page twice. The first reading counts.
+    const place = [page, block_type, x0, y0, x1, y1].join(); if (seen.has(place)) return []; seen.add(place);
     // Marker describes pictures in words of its own. They are not the book's, so they stop here.
     return { s: first + page, kind: KINDS[block_type] ?? "text", html: html.replace(/<img\b(?:"[^"]*"|'[^']*'|[^'">])*>/g, "<img>"), box: { x: x0 / w, y: y0 / h, w: (x1 - x0) / w, h: (y1 - y0) / h } };
   });

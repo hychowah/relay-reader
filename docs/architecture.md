@@ -84,7 +84,8 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   itself use only that one. The transcript is for Relay's agent. It points into the stored text where it can and at a box
   on the page where it cannot, so it can be made again, or deleted, and nothing the user marked moves.
 - **A misread number is worse than none.** `build.ts` compares each item's numbers with those the PDF stores in the same box.
-  The item keeps what was read, with the difference as its `doubt`; nothing is corrected by guessing.
+  The item keeps what was read, with the difference as its `doubt`. Only Chinese characters are put right, from the stored
+  text, where their neighbours leave no doubt: the tool takes rare ones for common ones, and those are often the terms that matter.
 - **What a tool wrote is kept** in `transcripts/<book>/`, 40 pages a file, as it came. Reading a book takes an hour, so work that
   stopped goes on after the last file, and after a change to
   `build.ts` a `POST` to `/api/books/<id>/transcript` builds a prepared book again from those files.

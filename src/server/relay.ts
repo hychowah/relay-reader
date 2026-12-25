@@ -16,7 +16,7 @@ const AROUND = 24;
 const instructions = [
   "Reader holds the user's books and PDFs. The current view context says which book is open (bookId), the page, the chapter, and any selected text with its target;",
   "'this page', 'this passage' or 'here' mean that. Use book.read with that bookId to see the text around it before you explain it.",
-  "For an engineering question, use library.search: ask in plain words, and ask again in the book's own language and terms, such as Chinese for a Chinese handbook. It covers the books that library.list calls searchable.",
+  "For an engineering question, use library.ask: ask in plain words, and ask again in the book's own language and terms, such as Chinese for a Chinese handbook. It covers the books that library.list calls prepared.",
   "Answer such a question from what you found: name the book, the page and the conditions the value holds for. If two places differ, give both with their conditions. Keep apart what the book says, what you calculated and what the user decided.",
   "If a table has no row for the case, say so and do not use a nearby row. If the books do not hold the answer, say that.",
   "An item with doubt may have been misread, and a value can stand in the wrong column of a table with merged cells: look with book.picture before you use such a value. If a symbol, sign or unit stays unclear, show the page and do not calculate from it.",
@@ -34,10 +34,10 @@ const str = (description: string) => ({ type: "string", description }), int = (d
 const op = (name: string, description: string, properties: Record<string, unknown>, required: string[] = []) => ({ name, description, inputSchema: { type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false } });
 const bookId = str("The book, from the current view context or library.list.");
 export const operations = [
-  op("library.list", "List books with author, format, pages, reading state and the user's page. The most recently read come first. library.search covers those that are searchable.", { query: str("Only books whose title or author holds these words.") }),
-  op("library.search", "Ask the engineering books a question. Gives the passages that answer it best, whole, with their equations and tables; each item has its page and a target to present. refersTo tells where the tables, figures and equations stand that a passage names.", { query: str("The question, or its key words, in the language of the book."), bookId: str("Only this book."), limit: int("How many passages; 6 when left out, at most 15.") }, ["query"]),
+  op("library.list", "List books with author, format, pages, reading state and the user's page. The most recently read come first. library.ask covers those that are prepared.", { query: str("Only books whose title or author holds these words.") }),
+  op("library.ask", "Ask the engineering books a question. Gives the passages that answer it best, whole, with their equations and tables; each item has its page and a target to present. refersTo tells where the tables, figures and equations stand that an item names.", { query: str("The question, or its key words, in the language of the book."), bookId: str("Only this book."), limit: int("How many passages; 6 when left out, at most 15.") }, ["query"]),
   op("book.contents", "The contents of a book, with the page and the place each chapter starts.", { bookId }, ["bookId"]),
-  op("book.read", `Read a book's text, at most ${READ_CHARS} characters. Start from a page, or from a target or a place such as '12:3400' (section:offset). Continue with next. For a searchable book this is the prepared text, with equations and tables, and each item has its own target.`, { bookId, page: int("Page to start from."), from: str("Place to start from, instead of a page."), chars: int("How many characters; 4000 when left out.") }, ["bookId"]),
+  op("book.read", `Read a book's text, at most ${READ_CHARS} characters. Start from a page, or from a target or a place such as '12:3400' (section:offset). Continue with next. For a prepared book this is its better text, with equations and tables, and each item has its own target.`, { bookId, page: int("Page to start from."), from: str("Place to start from, instead of a page."), chars: int("How many characters; 4000 when left out.") }, ["bookId"]),
   op("book.search", "Find the places where exact words stand in one book, or in the whole library when bookId is left out. Each hit has a target to present.", { query: str("Words as they stand in the text."), bookId }, ["query"]),
   op("book.passage", "Get the target of a passage from its exact words, so it can be presented.", { bookId, words: str("The passage's own words, up to a few sentences."), near: str("A place such as '12:3400' close to it, when the words occur more than once.") }, ["bookId", "words"]),
   op("book.picture", "See a PDF page as it is printed, or the part of it that a target names, with a little of the page around it. Use it for a figure, and to check an equation or a table before you use its values.", { bookId, page: int("The page; the user's own page when page and target are left out."), target: str("A target such as '12@86,51,213,43' or '12:3400-3520', instead of a page.") }, ["bookId"]),
@@ -68,25 +68,25 @@ async function picture(store: Store, id: string, a: Record<string, string | numb
 }
 
 /** An item of a transcript, without what it does not have. */
-const item = ({ headings: _, page, printedPage, label, doubt, ...i }: Shown) => ({ target: i.target, page, ...(printedPage && printedPage !== String(page) ? { printedPage } : {}), kind: i.kind, ...(label ? { label } : {}), text: i.text, ...(doubt ? { doubt } : {}) });
+const item = ({ headings: _, page, printedPage, label, doubt, refersTo, ...i }: Shown) => ({ target: i.target, page, ...(printedPage && printedPage !== String(page) ? { printedPage } : {}), kind: i.kind, ...(label ? { label } : {}), text: i.text, ...(doubt ? { doubt } : {}), ...(refersTo.length ? { refersTo } : {}) });
 async function ask(store: Store, transcripts: Transcripts, a: Record<string, string | number>) {
   const id = a.bookId as string | undefined, ready = transcripts.books(); if (id) store.book(id);
-  if (id ? !ready.has(id) : !ready.size) throw new StoreError(400, `${id ? "This book is not" : "No book is"} prepared for library.search. Use book.search.`);
+  if (id ? !ready.has(id) : !ready.size) throw new StoreError(400, `${id ? "This book is not" : "No book is"} prepared for library.ask. Use book.search.`);
   const found = await transcripts.search(a.query as string, id, Math.min(15, (a.limit as number) || 6));
-  return { passages: found.map(({ bookId, items }) => { const refersTo = transcripts.references(bookId, items); return { bookId, title: store.book(bookId).title, chapter: items[0].headings.join(" > "), items: items.map(item), ...(refersTo.length ? { refersTo } : {}) }; }) };
+  return { passages: found.map(({ bookId, items }) => ({ bookId, title: store.book(bookId).title, chapter: items[0].headings.join(" > "), items: items.map(item) })) };
 }
 
 async function call(store: Store, transcripts: Transcripts, operation: string, input: unknown): Promise<Result> {
   const a = check(operation, input), id = a.bookId as string;
-  return operation === "book.picture" ? picture(store, id, a) : { data: operation === "library.search" ? await ask(store, transcripts, a) : read(store, transcripts, operation, id, a) };
+  return operation === "book.picture" ? picture(store, id, a) : { data: operation === "library.ask" ? await ask(store, transcripts, a) : read(store, transcripts, operation, id, a) };
 }
 function read(store: Store, transcripts: Transcripts, operation: string, id: string, a: Record<string, string | number>): unknown {
   switch (operation) {
-    case "library.list": { const q = String(a.query ?? "").toLowerCase(), searchable = transcripts.books(); return { books: store.list().filter((b) => !q || `${b.title} ${b.author}`.toLowerCase().includes(q)).sort((x, y) => (y.readAt ?? 0) - (x.readAt ?? 0)).slice(0, 200).map((b) => ({ bookId: b.id, title: b.title, author: b.author, format: b.format, pages: b.pages, state: b.state, page: b.page, highlights: b.marks, collections: b.collections, searchable: searchable.has(b.id) })) }; }
+    case "library.list": { const q = String(a.query ?? "").toLowerCase(), prepared = transcripts.books(); return { books: store.list().filter((b) => !q || `${b.title} ${b.author}`.toLowerCase().includes(q)).sort((x, y) => (y.readAt ?? 0) - (x.readAt ?? 0)).slice(0, 200).map((b) => ({ bookId: b.id, title: b.title, author: b.author, format: b.format, pages: b.pages, state: b.state, page: b.page, highlights: b.marks, collections: b.collections, prepared: prepared.has(b.id) })) }; }
     case "book.contents": return { title: store.book(id).title, pages: store.book(id).pages, contents: store.toc(id).slice(0, 600).map((t) => ({ title: t.title, depth: t.depth, page: t.page, place: where(t) })) };
     case "book.read": {
       const go = /^item:(\d{1,9})$/.exec(String(a.from ?? "")), from = go ? { s: 0, o: 0 } : a.from ? place(a.from as string) : a.page ? store.pageStart(id, a.page as number) : store.book(id).progress ?? { s: 0, o: 0 }, chars = Math.min(READ_CHARS, (a.chars as number) || 4000);
-      const better = transcripts.text(id, go ? +go[1] : { e: 0, ...from }, chars); if (better.items.length) { const refersTo = transcripts.references(id, better.items); return { title: store.book(id).title, passages: better.items.map((i) => ({ ...item(i), chapter: i.headings.join(" > ") })), ...(refersTo.length ? { refersTo } : {}), next: better.next === null ? null : `item:${better.next}` }; }
+      const better = transcripts.text(id, go ? +go[1] : { e: 0, ...from }, chars); if (better.items.length) return { title: store.book(id).title, passages: better.items.map((i) => ({ ...item(i), chapter: i.headings.join(" > ") })), next: better.next === null ? null : `item:${better.next}` };
       const r = store.text(id, from, chars);
       return { title: store.book(id).title, passages: r.parts.map((p) => ({ target: targetId(p), page: p.page, chapter: p.chapter, text: p.text })), next: r.next ? where(r.next) : null };
     }
