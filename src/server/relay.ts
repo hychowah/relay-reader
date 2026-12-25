@@ -69,16 +69,16 @@ async function picture(store: Store, id: string, a: Record<string, string | numb
 
 /** An item of a transcript, without what it does not have. */
 const item = ({ headings: _, page, printedPage, label, doubt, refersTo, ...i }: Shown) => ({ target: i.target, page, ...(printedPage && printedPage !== String(page) ? { printedPage } : {}), kind: i.kind, ...(label ? { label } : {}), text: i.text, ...(doubt ? { doubt } : {}), ...(refersTo.length ? { refersTo } : {}) });
-async function ask(store: Store, transcripts: Transcripts, a: Record<string, string | number>) {
+function ask(store: Store, transcripts: Transcripts, a: Record<string, string | number>) {
   const id = a.bookId as string | undefined, ready = transcripts.books(); if (id) store.book(id);
   if (id ? !ready.has(id) : !ready.size) throw new StoreError(400, `${id ? "This book is not" : "No book is"} prepared for library.ask. Use book.search.`);
-  const found = await transcripts.search(a.query as string, id, Math.min(15, (a.limit as number) || 6));
+  const found = transcripts.search(a.query as string, id, Math.min(15, (a.limit as number) || 6));
   return { passages: found.map(({ bookId, items }) => ({ bookId, title: store.book(bookId).title, chapter: items[0].headings.join(" > "), items: items.map(item) })) };
 }
 
 async function call(store: Store, transcripts: Transcripts, operation: string, input: unknown): Promise<Result> {
   const a = check(operation, input), id = a.bookId as string;
-  return operation === "book.picture" ? picture(store, id, a) : { data: operation === "library.ask" ? await ask(store, transcripts, a) : read(store, transcripts, operation, id, a) };
+  return operation === "book.picture" ? picture(store, id, a) : { data: operation === "library.ask" ? ask(store, transcripts, a) : read(store, transcripts, operation, id, a) };
 }
 function read(store: Store, transcripts: Transcripts, operation: string, id: string, a: Record<string, string | number>): unknown {
   switch (operation) {

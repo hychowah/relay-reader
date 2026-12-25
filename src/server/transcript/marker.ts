@@ -48,7 +48,7 @@ export async function transcribe(pictures: Picture[], tools: string, work: strin
     const run = spawn(join(tools, "marker/bin/marker_single"), ["pages.pdf", "--mode", "accurate", "--output_format", "chunks", "--output_dir", "out"], { cwd: work, detached: true, stdio: ["ignore", log.fd, log.fd], env: { ...process.env, HF_HOME: join(tools, "hf"), PATH: [join(tools, "llama/bin"), process.env.PATH].join(delimiter), SURYA_INFERENCE_BACKEND: "llamacpp", SURYA_INFERENCE_PARALLEL: "2", LLAMA_ARG_CACHE_RAM: "0" } });
     const end = (how: NodeJS.Signals) => { try { if (run.pid) process.kill(-run.pid, how); } catch { /* All of it has ended. */ } }, stop = AbortSignal.any([signal, AbortSignal.timeout(LIMIT)]), halt = () => end("SIGKILL"); stop.addEventListener("abort", halt, { once: true });
     const code = await new Promise<number | null>((ok, no) => { run.once("error", no); run.once("exit", ok); }).finally(() => { stop.removeEventListener("abort", halt); end("SIGTERM"); });
-    stop.throwIfAborted(); if (code !== 0) throw new Error(`Marker ended with code ${code}.`);
+    stop.throwIfAborted(); if (code !== 0) throw new Error(`Marker ended with code ${code}. ${(await readFile(join(work, "marker.log"), "utf8")).slice(-2000)}`);
   } finally { await log.close(); }
   const json = await readFile(join(work, "out/pages/pages.json"), "utf8"), read = Object.keys((JSON.parse(json) as { page_info: object }).page_info).length; if (read !== pictures.length) throw new Error(`Marker read ${read} of ${pictures.length} pages.`);
   await rm(work, { recursive: true, force: true }); return json;

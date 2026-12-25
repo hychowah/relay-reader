@@ -25,8 +25,8 @@ export interface Item {
 }
 /** Where a table, figure or equation of the book stands. */
 export interface Reference { label: string; target: string; page: number }
-/** Items `from` to `to`, both included, that are searched and shown together, and the plain words that stand for them in a search. */
-export interface Passage { from: number; to: number; words: string }
+/** Items `from` to `to`, both included, that are searched and shown together, and the plain words that stand for them in a search: its headings with the titles of its tables and figures, and all it says. */
+export interface Passage { from: number; to: number; titles: string; words: string }
 export interface Transcript { items: Item[]; passages: Passage[] }
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
@@ -99,10 +99,11 @@ function spelled(html: string, stored: string): string {
 }
 
 // The number check
-const plain = (t: string) => t.normalize("NFKC").replace(/(\d)\s*\.\s+(?=\d)/g, "$1.").replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
+const plain = (t: string) => t.normalize("NFKC").replace(/(\d) *\. +(?=\d)/g, "$1.").replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
 const numbers = (t: string): string[] => plain(t).match(/\d+(?:\.\d+)*/g) ?? [];
-/** Compares the numbers that were read with those the PDF stores in the same box. Stored table cells often run together ("80120" for 80 and 120), so a number may be cut from a longer one, but not at its decimal point; each digit counts once. `pictured` says that the block holds a picture, whose own numbers no text needs to repeat, though half of a number that was read is no such number. */
-function numberDoubt(read: string, stored: string, pictured: boolean): string | null {
+/** Compares the numbers that were read with those the PDF stores in the same box. Stored table cells often run together ("80120" for 80 and 120), so a number may be cut from a longer one, but not at its decimal point; each digit counts once. Some PDFs store a space for a decimal point or comma ("0 6"); in a `table` that counts only inside a formula, because elsewhere the space parts two cells. `pictured` says that the block holds a picture, whose own numbers no text needs to repeat, though half of a number that was read is no such number. */
+function numberDoubt(read: string, stored: string, table: boolean, pictured: boolean): string | null {
+  for (const n of (table ? read.match(/\$[^$]+\$/g)?.join() ?? "" : read).match(/\d+(?:[.,]\d+)+/g) ?? []) stored = stored.replace(new RegExp(`(?<![\\d.])${n.replace(/[.,]/g, " ")}(?![\\d.])`), n);
   const seen = numbers(read), pool = numbers(stored).map((n) => ({ n, cut: false })), extra: string[] = [];
   for (const n of seen.toSorted((a, b) => b.length - a.length)) {
     const part = new RegExp(`(?<!\\.)${n.replaceAll(".", "\\.")}(?!\\.)`); let i = pool.findIndex((p) => p.n === n); if (i < 0) i = pool.findIndex((p) => part.test(p.n)); if (i < 0) { extra.push(n); continue; }
@@ -130,7 +131,7 @@ const around = (a: Area, b: Area): Area => { const x = Math.min(a.x, b.x), y = M
 function piecesOf(block: Block, page: PdfPage, before: number): Piece[] {
   const box = page.fromPicture(block.box), { s, kind } = block, runs = page.runs.filter((r) => r.str.trim() && within(r, box)), first = runs[0], last = runs.at(-1);
   const stored = runs.map((r) => r.str).join("\n"), nodes = parseFragment(spelled(block.html, stored)).childNodes;
-  const doubt = kind === "figure" || kind === "contents" ? null : numberDoubt(unmarked(words(nodes, " ")), stored, kind !== "table" && block.html.includes("<img"));
+  const doubt = kind === "figure" || kind === "contents" ? null : numberDoubt(unmarked(words(nodes, " ")), stored, kind === "table", kind !== "table" && block.html.includes("<img"));
   const piece: Piece = { placed: true, s, o: first?.o ?? before, kind: kind as Kind, label: null, text: "", notes: "", box, target: null, doubt };
   if (kind !== "table") {
     // Words that stand together in the stored text are shown as words, so a highlight of them keeps its quote.
@@ -154,7 +155,8 @@ function joined(pieces: Piece[]): Piece[] {
     const p = pieces[i], above = out.at(-1), found = p.kind === "caption" || ((p.kind === "text" || p.kind === "heading") && p.text.length < SHORT) ? titleOf(p.text)?.of : undefined;
     const of = found === "figure" && p.kind !== "caption" ? undefined : found, bare = above && above.kind === of && !above.label && p.placed; // "Figure 3 shows..." is a sentence.
     if (of === "table" || (of && !bare)) {
-      let j = i + 1; while (of === "table" && pieces[j] && (pieces[j].kind === "figure" || ((pieces[j].kind === "text" || pieces[j].kind === "caption") && pieces[j].text.length < BETWEEN && !titleOf(pieces[j].text)))) j++;
+      // A number alone on its line has its title on the next, which can look like a heading.
+      let j = i + 1; while (of === "table" && pieces[j] && (pieces[j].kind === "figure" || ((pieces[j].kind === "text" || pieces[j].kind === "caption" || (pieces[j].kind === "heading" && j === i + 1 && !p.text.replace(TITLE, "").trim())) && pieces[j].text.length < BETWEEN && !titleOf(pieces[j].text)))) j++;
       if (pieces[j]?.kind === of) { const [drawn, titles] = [true, false].map((f) => pieces.slice(i, j).filter((q) => (q.kind === "figure") === f)); out.push(...drawn, titled(pieces[j], titles)); i = j; continue; }
     }
     if (bare) out[out.length - 1] = titled(above, [p]);
@@ -182,7 +184,10 @@ function pathsOf(contents: TocItem[]) { const open: string[] = []; return new Ma
 
 function passagesOf(items: Item[]): Passage[] {
   const out: Passage[] = []; let from = 0;
-  const close = (to: number) => { if (items.slice(from, to + 1).some((i) => i.kind !== "heading" && i.kind !== "contents" && i.text)) out.push({ from, to, words: [...items[from].headings, ...items.slice(from, to + 1).map((i) => unmarked(i.text))].join("\n") }); };
+  const close = (to: number) => {
+    const held = items.slice(from, to + 1); if (!held.some((i) => i.kind !== "heading" && i.kind !== "contents" && i.text)) return;
+    const titles = held.filter((i) => i.label && (i.kind === "table" || i.kind === "figure")).map((i) => i.text.split("<table>")[0]); out.push({ from, to, titles: [...items[from].headings, ...titles].join("\n"), words: held.map((i) => unmarked(i.text)).join("\n") });
+  };
   for (let i = 1, words = size(items[0]?.text ?? ""); i <= items.length; i++) {
     const item = items[i], last = items[i - 1], more = item ? size(item.text) : 0; if (!item) { close(i - 1); break; }
     const section = item.headings.join() !== last.headings.join() || item.kind === "contents" || last.kind === "contents";

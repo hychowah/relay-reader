@@ -14,6 +14,8 @@ export interface Found { bookId: string; items: Shown[] }
 
 /** Words as the index holds them: every Chinese character is one. */
 const spaced = (text: string) => text.normalize("NFKC").replace(/\p{Script=Han}/gu, " $& ");
+/** How much more a word counts in a heading or a title than in the text. More did better only on the questions that chose it. */
+const TITLES = 4;
 /** A question for the index: any of its words, and for Chinese any two characters that stand together. */
 function anyOf(question: string): string {
   const terms = [...question.normalize("NFKC").matchAll(/(\p{Script=Han}+)|[^\s\p{Script=Han}"]+/gu)].flatMap(([word, han]) => !han ? (/[\p{L}\p{N}]/u.test(word) ? [word] : []) : han.length === 1 ? [han] : [...han].slice(1).map((c, i) => `${[...han][i]} ${c}`));
@@ -24,10 +26,11 @@ export class Transcripts {
   readonly #db: DatabaseSync;
   constructor(dataDir: string) {
     const dir = join(dataDir, "transcripts"); mkdirSync(dir, { recursive: true }); this.#db = new DatabaseSync(join(dir, "index.sqlite"));
+    // The words keep their own copy of the text: an index without one goes on counting what was deleted, and ranks worse each time a book is prepared again.
     this.#db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000;
       CREATE TABLE IF NOT EXISTS items (book_id TEXT NOT NULL, n INTEGER NOT NULL, s INTEGER NOT NULL, o INTEGER NOT NULL, kind TEXT NOT NULL, headings TEXT NOT NULL, label TEXT, text TEXT NOT NULL, target TEXT NOT NULL, printed TEXT, refers TEXT NOT NULL, doubt TEXT, PRIMARY KEY (book_id, n)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS passages (id INTEGER PRIMARY KEY, book_id TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL);
-      CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(text, content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2');`);
+      CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(titles, text, tokenize='porter unicode61 remove_diacritics 2');`);
   }
   close() { this.#db.close(); }
   /** The books that have a transcript. */
@@ -41,9 +44,9 @@ export class Transcripts {
     this.#db.exec("BEGIN IMMEDIATE");
     try {
       this.#clear(bookId);
-      const item = this.#db.prepare("INSERT INTO items VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"), passage = this.#db.prepare("INSERT INTO passages (book_id, first, last) VALUES (?,?,?)"), words = this.#db.prepare("INSERT INTO words (rowid, text) VALUES (?,?)");
+      const item = this.#db.prepare("INSERT INTO items VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"), passage = this.#db.prepare("INSERT INTO passages (book_id, first, last) VALUES (?,?,?)"), words = this.#db.prepare("INSERT INTO words (rowid, titles, text) VALUES (?,?,?)");
       items.forEach((i, n) => item.run(bookId, n, i.s, i.o, i.kind, JSON.stringify(i.headings), i.label, i.text, i.target, i.printedPage, JSON.stringify(i.refersTo), i.doubt));
-      for (const { from, to, words: said } of passages) { const { lastInsertRowid } = passage.run(bookId, from, to); words.run(lastInsertRowid, spaced(said)); }
+      for (const p of passages) { const { lastInsertRowid } = passage.run(bookId, p.from, p.to); words.run(lastInsertRowid, spaced(p.titles), spaced(p.words)); }
       this.#db.exec("COMMIT");
     } catch (error) { this.#db.exec("ROLLBACK"); throw error; }
   }
@@ -53,10 +56,10 @@ export class Transcripts {
   #items(bookId: string, from: number, to: number): Shown[] {
     return this.#db.prepare("SELECT * FROM items WHERE book_id = ? AND n BETWEEN ? AND ? ORDER BY n").all(bookId, from, to).map((r) => ({ page: r.s as number + 1, printedPage: r.printed, kind: r.kind, headings: JSON.parse(r.headings as string), label: r.label, text: r.text, target: r.target, refersTo: JSON.parse(r.refers as string), doubt: r.doubt }) as Shown);
   }
-  /** The passages that answer a question best, from one book or from all. Async, because ranking may come to need more than the words. */
-  async search(question: string, bookId: string | undefined, limit: number): Promise<Found[]> {
+  /** The passages that answer a question best, from one book or from all. */
+  search(question: string, bookId: string | undefined, limit: number): Found[] {
     const words = anyOf(question); if (!words) return [];
-    const rows = this.#db.prepare(`SELECT p.book_id AS id, p.first, p.last FROM words JOIN passages p ON p.id = words.rowid WHERE words MATCH ? AND (? IS NULL OR p.book_id = ?) ORDER BY bm25(words) LIMIT ?`).all(words, bookId ?? null, bookId ?? null, limit) as { id: string; first: number; last: number }[];
+    const rows = this.#db.prepare(`SELECT p.book_id AS id, p.first, p.last FROM words JOIN passages p ON p.id = words.rowid WHERE words MATCH ? AND (? IS NULL OR p.book_id = ?) ORDER BY bm25(words, ${TITLES}, 1) LIMIT ?`).all(words, bookId ?? null, bookId ?? null, limit) as { id: string; first: number; last: number }[];
     return rows.map((r) => ({ bookId: r.id, items: this.#items(r.id, r.first, r.last) }));
   }
   /** The transcript from a place on, or from the `next` of the call before, for about `chars` characters and at least one item. `next` counts items, because the parts of a long table share one target. */

@@ -23,9 +23,9 @@ const relay = async (operation: string, args: unknown) => JSON.parse(await (awai
 
 test("a number that was misread, or not read, is doubtful; stored cells that run together are not", async () => {
   const line = (y: number, text: string) => ({ x: 60, y, text }), t = (y: number, html: string): Blocks[number] => [0, "Table", [50, y - 20, 300, y + 10], html];
-  const { items } = await transcript([[line(100, "100 4 6.9"), line(200, "80120 2. 5"), line(300, "Wear limit"), line(400, "t = 0.262 d"), line(500, "ratio 2.5"), line(600, "Limit 6.9 mm"), line(700, "0.03 0.002")]], [t(100, table([["d", "m", "bb"], ["100", "4", "7.9"]])), t(200, table([["a", "b", "c"], ["80", "120", "2.5"]])), t(300, table([["m", "limit"], ["2", "0.2"], ["8", "0.4"]])), t(400, "<p>t = d</p>"), t(500, "<p>ratio 2-5</p>"), [0, "Text", [50, 580, 300, 610], '<p>Limit 9 mm <img src="x"/></p>'], t(700, table([["Limit", '<img src="x"/>'], ["0.03", ""]]))]);
+  const { items } = await transcript([[line(100, "100 4 6.9"), line(200, "80120 2. 5"), line(300, "Wear limit"), line(400, "t = 0.262 d"), line(500, "ratio 2.5"), line(600, "Limit 6.9 mm"), line(700, "0.03 0.002"), line(740, "t = 0 6 n / 20 000"), line(780, "4 6")]], [t(100, table([["d", "m", "bb"], ["100", "4", "7.9"]])), t(200, table([["a", "b", "c"], ["80", "120", "2.5"]])), t(300, table([["m", "limit"], ["2", "0.2"], ["8", "0.4"]])), t(400, "<p>t = d</p>"), t(500, "<p>ratio 2-5</p>"), [0, "Text", [50, 580, 300, 610], '<p>Limit 9 mm <img src="x"/></p>'], t(700, table([["Limit", '<img src="x"/>'], ["0.03", ""]])), [0, "Text", [50, 725, 300, 745], "<p>t = 0.6 n / 20,000</p>"], t(780, table([["4.6"]]))]);
   assert.deepEqual(items.map((i) => i.doubt), ["7.9 is not in the PDF's own text here. 6.9 is in the PDF's own text here but was not read.", null, "The PDF holds this mostly as a picture, so its numbers could not be checked.",
-    "0.262 is in the PDF's own text here but was not read.", "2, 5 are not in the PDF's own text here. 2.5 is in the PDF's own text here but was not read.", "9 is not in the PDF's own text here.", "0.002 is in the PDF's own text here but was not read."]);
+    "0.262 is in the PDF's own text here but was not read.", "2, 5 are not in the PDF's own text here. 2.5 is in the PDF's own text here but was not read.", "9 is not in the PDF's own text here.", "0.002 is in the PDF's own text here but was not read.", null, "4.6 is not in the PDF's own text here. 4, 6 are in the PDF's own text here but were not read."]);
 });
 
 test("a rare Chinese character that was read as a common one is put right, and nothing else is changed", async () => {
@@ -53,6 +53,14 @@ test("a long table is cut between whole rows, and each part has the title, the h
   assert.equal(items.flatMap((i) => i.text.match(/whole \d+/g)!).length, 150, "no row is lost or said twice");
   const { id } = await store.add(pdf([[{ x: 60, y: 100, text: "Table 3.1 Sizes" }]]), "sizes.pdf"); transcripts.save(id, { items: [...items, { ...items[0], kind: "text", label: null, target: "0:0-15", text: "After the table" }], passages });
   const read: string[] = []; for (let from: string | null = "0:0"; from && read.length < 100;) { const page: { passages: { text: string }[]; next: string | null } = (await relay("book.read", { bookId: id, from, chars: 2000 })).result.data; read.push(...page.passages.map((p) => p.text)); from = page.next; } assert.deepEqual(read, [...items.map((i) => i.text), "After the table"], "reading on passes through the parts and the end of the table"); transcripts.remove(id); await store.remove(id);
+});
+
+test("a table's title weighs more than the same words in the text, also when its number stands on a line of its own", async () => {
+  const other = "Oil, heat and noise are not asked for. ", part = (n: number, words: string): Blocks => [[0, "SectionHeader", [50, n * 60, 500, n * 60 + 10], `<h2>Part ${n}</h2>`], [0, "Text", [50, n * 60 + 15, 500, n * 60 + 50], `<p>${words}</p>`]];
+  const book = await transcript([[], []], [...part(1, "The lead angle of a worm sets its friction. ".repeat(4) + other.repeat(40)), ...[2, 3, 4, 5, 6].flatMap((n) => part(n, other.repeat(40))),
+    [1, "Caption", [50, 50, 100, 60], "<p>TABLE 3.28</p>"], [1, "SectionHeader", [50, 65, 500, 80], "<h4>Limits on Worm Lead Angle</h4>"], [1, "Table", [50, 90, 500, 700], table([["Threads", "Degrees"], ["4", "12 to 24"], ...Array.from({ length: 32 }, (_, n) => [`row ${n}`, other])])]]);
+  const { label, text, headings } = book.items.at(-1)!; assert.equal(label, "Table 3.28"); assert.match(text, /^TABLE 3\.28\nLimits on Worm Lead Angle\n<table>/); assert.deepEqual(headings, ["Part 6"], "a title is no section");
+  transcripts.save("worms", book); const [best] = transcripts.search("worm lead angle", "worms", 1); transcripts.remove("worms"); assert.equal(best.items.at(-1)!.label, "Table 3.28");
 });
 
 test("a passage keeps an equation with the words before and after it", async () => {
