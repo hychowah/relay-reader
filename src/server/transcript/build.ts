@@ -99,11 +99,11 @@ function spelled(html: string, stored: string): string {
 }
 
 // The number check
-const plain = (t: string) => t.normalize("NFKC").replace(/(\d) *\. +(?=\d)/g, "$1.").replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
-const numbers = (t: string): string[] => plain(t).match(/\d+(?:\.\d+)*/g) ?? [];
-/** Compares the numbers that were read with those the PDF stores in the same box. Stored table cells often run together ("80120" for 80 and 120), so a number may be cut from a longer one, but not at its decimal point; each digit counts once. Some PDFs store a space for a decimal point or comma ("0 6"); in a `table` that counts only inside a formula, because elsewhere the space parts two cells. `pictured` says that the block holds a picture, whose own numbers no text needs to repeat, though half of a number that was read is no such number. */
+const numbers = (t: string): string[] => t.replace(/(\d),(?=\d{3}(?!\d))/g, "$1").match(/\d+(?:\.\d+)*/g) ?? [];
+/** Compares the numbers that were read with those the PDF stores in the same box. Stored table cells often run together ("80120" for 80 and 120), so a number may be cut from a longer one, but not at its decimal point; each digit counts once. Where the stored text leaves open what a space or a line end parts, the reading decides, but only between what a book could have printed: "2. 5" is 2.5 unless it was read as two numbers (perhaps with the "- " of a list between them), and a space stands for a missing point or comma only in "0 6" and "20 000". In a `table` it does so only inside a formula, and a line end never joins, because they part two cells. `pictured` says that the block holds a picture, whose own numbers no text needs to repeat, though half of a number that was read is no such number. */
 function numberDoubt(read: string, stored: string, table: boolean, pictured: boolean): string | null {
-  for (const n of (table ? read.match(/\$[^$]+\$/g)?.join() ?? "" : read).match(/\d+(?:[.,]\d+)+/g) ?? []) stored = stored.replace(new RegExp(`(?<![\\d.])${n.replace(/[.,]/g, " ")}(?![\\d.])`), n);
+  read = read.normalize("NFKC"); stored = stored.normalize("NFKC").replace(table ? /(\d+) *\. +(?=(\d+))/g : /(\d+)\s*\.\s+(?=(\d+))/g, (_, a, b) => new RegExp(`(?<!\\d)${a}\\.\\s+(?:- )?${b}(?!\\d)`).test(read) ? `${a}. ` : `${a}.`);
+  for (const n of (table ? read.match(/\$\$[^$]+\$\$|\$[^$]+\$/g)?.join() ?? "" : read).match(/(?<![\d.,])(?:0\.\d+|\d{1,3}(?:,\d{3})+)(?![.,]?\d)/g) ?? []) stored = stored.replace(new RegExp(`(?<![\\d.])${n.replace(/[.,]/g, " ")}(?![\\d.])`), n);
   const seen = numbers(read), pool = numbers(stored).map((n) => ({ n, cut: false })), extra: string[] = [];
   for (const n of seen.toSorted((a, b) => b.length - a.length)) {
     const part = new RegExp(`(?<!\\.)${n.replaceAll(".", "\\.")}(?!\\.)`); let i = pool.findIndex((p) => p.n === n); if (i < 0) i = pool.findIndex((p) => part.test(p.n)); if (i < 0) { extra.push(n); continue; }
@@ -148,6 +148,8 @@ function piecesOf(block: Block, page: PdfPage, before: number): Piece[] {
   }
   if (out[0] && !out.some((p) => p.table)) out[0].doubt = doubt; return out;
 }
+/** Whether a line stands below `above`, and closer to it than to what comes below the line. */
+const nearer = (above: Piece, { box: { y, h } }: Piece, below: Piece) => { const gap = y - above.box.y - above.box.h; return gap > -NEAR && gap < below.box.y - y - h; };
 /** Joins each title to its table or figure. A table's title stands above it, perhaps with a drawing between them; a figure's below it, or else above. */
 function joined(pieces: Piece[]): Piece[] {
   const out: Piece[] = [], titled = (p: Piece, titles: Piece[]): Piece => ({ ...p, label: titleOf(titles[0].text)!.label, text: lines(...titles.map((t) => t.text), p.text), box: titles.filter((t) => t.placed).reduce((b, t) => around(b, t.box), p.box), doubt: [...titles.map((t) => t.doubt), p.doubt].filter(Boolean).join(" ") || null });
@@ -156,7 +158,7 @@ function joined(pieces: Piece[]): Piece[] {
     const of = found === "figure" && p.kind !== "caption" ? undefined : found, bare = above && above.kind === of && !above.label && p.placed; // "Figure 3 shows..." is a sentence.
     if (of === "table" || (of && !bare)) {
       // A number alone on its line has its title on the next, which can look like a heading.
-      let j = i + 1; while (of === "table" && pieces[j] && (pieces[j].kind === "figure" || ((pieces[j].kind === "text" || pieces[j].kind === "caption" || (pieces[j].kind === "heading" && j === i + 1 && !p.text.replace(TITLE, "").trim())) && pieces[j].text.length < BETWEEN && !titleOf(pieces[j].text)))) j++;
+      let j = i + 1; while (of === "table" && pieces[j] && (pieces[j].kind === "figure" || ((pieces[j].kind === "text" || pieces[j].kind === "caption" || (pieces[j].kind === "heading" && j === i + 1 && !p.text.replace(TITLE, "").trim() && !(bare && nearer(above, p, pieces[j])))) && pieces[j].text.length < BETWEEN && !titleOf(pieces[j].text)))) j++;
       if (pieces[j]?.kind === of) { const [drawn, titles] = [true, false].map((f) => pieces.slice(i, j).filter((q) => (q.kind === "figure") === f)); out.push(...drawn, titled(pieces[j], titles)); i = j; continue; }
     }
     if (bare) out[out.length - 1] = titled(above, [p]);

@@ -61,6 +61,7 @@ export class Store {
     return { id: row.id, title: row.title, author: row.author, language: row.language, format: row.format, addedAt: row.added_at, cover: !!row.cover, pages: pages.pages, page: pages.pageOf(at), fraction: pages.fractionOf(at), finished: !!row.finished, state: row.finished ? "done" : p ? "reading" : "new", collections: JSON.parse(row.collections), readAt: p?.at ?? null, device: p?.deviceName ?? null, marks };
   }
   list(): BookSummary[] { return (this.#db.prepare("SELECT * FROM books").all() as unknown as Row[]).map((r) => this.#summary(r)); }
+  has(id: string): boolean { return !!this.#db.prepare("SELECT 1 FROM books WHERE id = ?").get(id); }
   book(id: string): BookDetail {
     const row = this.#row(id), progress = this.#progress(id); const text = progress ? this.#load(id).texts[progress.s] ?? "" : "";
     return { ...this.#summary(row), lengths: JSON.parse(row.lengths), toc: JSON.parse(row.toc), css: row.css, vertical: !!row.vertical, progress, quote: progress ? text.slice(progress.o, progress.o + 220).replace(/\s+/g, " ").trim() : "" };

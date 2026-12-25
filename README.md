@@ -40,6 +40,9 @@ Preparing a PDF needs an NVIDIA graphics card and about 6 GB of its memory. The 
 llama.cpp with CUDA, such as conda-forge's `llama.cpp`; and `hf/`, where Marker puts its model at the first run.
 Marker's model is free for personal use; read its licence for any other.
 
+Preparing also takes up to 6 GB of the computer's own memory. When systemd runs the reader, set `MemoryMax=7G`,
+`MemorySwapMax=0` and `OOMPolicy=continue`, so that running out of memory stops the book and not the reader.
+
 The Ask button beside selected text needs a Relay whose app helper has `ask()`. With an older Relay the
 button says to ask in the chat.
 

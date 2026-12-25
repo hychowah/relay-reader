@@ -70,9 +70,9 @@ async function picture(store: Store, id: string, a: Record<string, string | numb
 /** An item of a transcript, without what it does not have. */
 const item = ({ headings: _, page, printedPage, label, doubt, refersTo, ...i }: Shown) => ({ target: i.target, page, ...(printedPage && printedPage !== String(page) ? { printedPage } : {}), kind: i.kind, ...(label ? { label } : {}), text: i.text, ...(doubt ? { doubt } : {}), ...(refersTo.length ? { refersTo } : {}) });
 function ask(store: Store, transcripts: Transcripts, a: Record<string, string | number>) {
-  const id = a.bookId as string | undefined, ready = transcripts.books(); if (id) store.book(id);
-  if (id ? !ready.has(id) : !ready.size) throw new StoreError(400, `${id ? "This book is not" : "No book is"} prepared for library.ask. Use book.search.`);
-  const found = transcripts.search(a.query as string, id, Math.min(15, (a.limit as number) || 6));
+  const id = a.bookId as string | undefined, ready = [...transcripts.books()].filter((b) => store.has(b)); if (id) store.book(id); // A book can be gone and its transcript not, as after a backup of the library was put back.
+  if (id ? !ready.includes(id) : !ready.length) throw new StoreError(400, `${id ? "This book is not" : "No book is"} prepared for library.ask. Use book.search.`);
+  const found = transcripts.search(a.query as string, id ? [id] : ready, Math.min(15, (a.limit as number) || 6));
   return { passages: found.map(({ bookId, items }) => ({ bookId, title: store.book(bookId).title, chapter: items[0].headings.join(" > "), items: items.map(item) })) };
 }
 

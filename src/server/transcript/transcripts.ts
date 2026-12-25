@@ -56,10 +56,10 @@ export class Transcripts {
   #items(bookId: string, from: number, to: number): Shown[] {
     return this.#db.prepare("SELECT * FROM items WHERE book_id = ? AND n BETWEEN ? AND ? ORDER BY n").all(bookId, from, to).map((r) => ({ page: r.s as number + 1, printedPage: r.printed, kind: r.kind, headings: JSON.parse(r.headings as string), label: r.label, text: r.text, target: r.target, refersTo: JSON.parse(r.refers as string), doubt: r.doubt }) as Shown);
   }
-  /** The passages that answer a question best, from one book or from all. */
-  search(question: string, bookId: string | undefined, limit: number): Found[] {
+  /** The passages of some books that answer a question best. */
+  search(question: string, bookIds: string[], limit: number): Found[] {
     const words = anyOf(question); if (!words) return [];
-    const rows = this.#db.prepare(`SELECT p.book_id AS id, p.first, p.last FROM words JOIN passages p ON p.id = words.rowid WHERE words MATCH ? AND (? IS NULL OR p.book_id = ?) ORDER BY bm25(words, ${TITLES}, 1) LIMIT ?`).all(words, bookId ?? null, bookId ?? null, limit) as { id: string; first: number; last: number }[];
+    const rows = this.#db.prepare(`SELECT p.book_id AS id, p.first, p.last FROM words JOIN passages p ON p.id = words.rowid WHERE words MATCH ? AND p.book_id IN (SELECT value FROM json_each(?)) ORDER BY bm25(words, ${TITLES}, 1) LIMIT ?`).all(words, JSON.stringify(bookIds), limit) as { id: string; first: number; last: number }[];
     return rows.map((r) => ({ bookId: r.id, items: this.#items(r.id, r.first, r.last) }));
   }
   /** The transcript from a place on, or from the `next` of the call before, for about `chars` characters and at least one item. `next` counts items, because the parts of a long table share one target. */

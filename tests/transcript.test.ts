@@ -28,6 +28,14 @@ test("a number that was misread, or not read, is doubtful; stored cells that run
     "0.262 is in the PDF's own text here but was not read.", "2, 5 are not in the PDF's own text here. 2.5 is in the PDF's own text here but was not read.", "9 is not in the PDF's own text here.", "0.002 is in the PDF's own text here but was not read.", null, "4.6 is not in the PDF's own text here. 4, 6 are in the PDF's own text here but were not read."]);
 });
 
+test("a space or a line end in the stored text hides no misread number", async () => {
+  const doubts = async (...cases: [stored: string[], read: string][]) => (await transcript(cases.map(([stored]) => stored.map((text, i) => ({ x: 60, y: 100 + i * 14, text }))), cases.map(([, read], s) => [s, "Text", [50, 80, 400, 140], `<p>${read}</p>`]))).items.map((i) => i.doubt !== null);
+  assert.deepEqual(await doubts([["20 000 psi"], "20.000 psi"], [["1 200 rpm"], "1.200 rpm"], [["10 6 cycles"], "10.6 cycles"], [["4 6 mm"], "4.6 mm"], [["ratio 2.", "5 of it"], "ratio 2-5 of it"]), [true, true, true, true, true]);
+  assert.deepEqual(await doubts([["ratio 2.", "5 mm"], "ratio 2.5 mm"], [["in 1909.", "14 teeth"], "in 1909. 14 teeth"]), [false, false]);
+  const { items: [cell] } = await transcript([[{ x: 60, y: 100, text: "4 6 a b" }]], [[0, "Table", [50, 80, 400, 140], "<table><tr><td><math display=\"block\">a</math> 0.4 <math display=\"block\">b</math></td></tr></table>"]]); assert.notEqual(cell.doubt, null, "words between two formulas are no formula");
+  const { items: [row] } = await transcript([[{ x: 60, y: 100, text: "1." }, { x: 160, y: 100, text: "25 mm" }]], [[0, "Table", [50, 80, 400, 140], table([["1.25 mm"]])]]); assert.notEqual(row.doubt, null, "two cells are not one number");
+});
+
 test("a rare Chinese character that was read as a common one is put right, and nothing else is changed", async () => {
   const file = await openPdf(pdf([[]])), page = await file.page(0); await file.close(); const runs = ["剃齿刀磨损严重", "珩齿", "切削用量减小", "大齿轮硬度高小齿轮硬度低"].map((str, i) => ({ o: i * 10, e: i * 10 + str.length, str, area: { x: 60, y: 60 + i * 18, w: 90, h: 12 }, turn: 0 }));
   const { items } = build(blocksOf(marked([[0, "Table", [50, 50, 300, 130], table([["原因", "加工"], ["削齿刀磨损严重", "琢齿"], ["切削用量减小", "上偏差"], ["小齿轮硬度高小齿轮硬度低", ""]])]]), 0), [{ ...page, runs }], []);
@@ -60,7 +68,9 @@ test("a table's title weighs more than the same words in the text, also when its
   const book = await transcript([[], []], [...part(1, "The lead angle of a worm sets its friction. ".repeat(4) + other.repeat(40)), ...[2, 3, 4, 5, 6].flatMap((n) => part(n, other.repeat(40))),
     [1, "Caption", [50, 50, 100, 60], "<p>TABLE 3.28</p>"], [1, "SectionHeader", [50, 65, 500, 80], "<h4>Limits on Worm Lead Angle</h4>"], [1, "Table", [50, 90, 500, 700], table([["Threads", "Degrees"], ["4", "12 to 24"], ...Array.from({ length: 32 }, (_, n) => [`row ${n}`, other])])]]);
   const { label, text, headings } = book.items.at(-1)!; assert.equal(label, "Table 3.28"); assert.match(text, /^TABLE 3\.28\nLimits on Worm Lead Angle\n<table>/); assert.deepEqual(headings, ["Part 6"], "a title is no section");
-  transcripts.save("worms", book); const [best] = transcripts.search("worm lead angle", "worms", 1); transcripts.remove("worms"); assert.equal(best.items.at(-1)!.label, "Table 3.28");
+  const below = await transcript([[]], [[0, "Table", [50, 50, 500, 100], table([["a"], ["1"]])], [0, "Caption", [50, 105, 200, 115], "<p>Table 5.4</p>"], [0, "SectionHeader", [50, 130, 500, 140], "<h2>Next section</h2>"], [0, "Table", [50, 150, 500, 200], table([["b"], ["2"]])]]); assert.deepEqual(below.items.map((i) => [i.kind, i.label]), [["table", "Table 5.4"], ["heading", null], ["table", null]], "a number below its table does not take the next heading");
+  const above = await transcript([[]], [[0, "Table", [50, 50, 500, 100], table([["a"], ["1"]])], [0, "Caption", [50, 125, 200, 135], "<p>Table 5.4</p>"], [0, "SectionHeader", [50, 140, 500, 150], "<h4>Sizes</h4>"], [0, "Table", [50, 155, 500, 200], table([["b"], ["2"]])]]); assert.deepEqual(above.items.map((i) => i.label), [null, "Table 5.4"], "one that stands closer to the title below it does");
+  transcripts.save("worms", book); const [best] = transcripts.search("worm lead angle", ["worms"], 1); transcripts.remove("worms"); assert.equal(best.items.at(-1)!.label, "Table 3.28");
 });
 
 test("a passage keeps an equation with the words before and after it", async () => {
@@ -77,6 +87,8 @@ test("the agent asks the books, reads on, and gets a place to show for every ite
   assert.equal((await relay("library.ask", { query: "滚刀磨损到多少", limit: 1 })).result.data.passages[0].chapter, "Design > Undercut > 滚刀磨损");
   const read = (await relay("book.read", { bookId: id, from: "2@50,40,350,160" })).result.data; assert.match(read.passages[0].text, /<tr><td>17<td>20/); assert.equal(read.next, null);
   assert.deepEqual((await relay("library.list", {})).result.data.books.map((b: any) => [b.bookId === id, b.prepared]).sort(), [[false, false], [true, true]]); assert.match((await relay("library.ask", { query: "pond", bookId: novel.id })).message!, /This book is not prepared/);
+  transcripts.save("a book that is gone", { items: [{ ...transcripts.text(id, 0, 1).items[0], s: 0, o: 0 }], passages: [{ from: 0, to: 0, titles: "undercut", words: "undercut" }] });
+  assert.deepEqual((await relay("library.ask", { query: "undercut", limit: 1 })).result.data.passages.map((p: any) => p.bookId), [id], "a book that is gone takes no place"); transcripts.remove("a book that is gone");
   const gone = await app.request(`/api/books/${encodeURIComponent("../books")}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(gone.status, 404); assert.ok(existsSync(join(dir, "books")), "a name that is no book deletes nothing");
   await app.request(`/api/books/${id}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(transcripts.books().size, 0, "a deleted book leaves no transcript");
 });
@@ -100,5 +112,7 @@ test("preparing a book goes on where it stopped, says why it failed, and leaves 
   writeFileSync(at("hang"), ""); queue.request(id); await until(() => existsSync(at("server"))); assert.deepEqual(queue.state(id), { state: "working", pages: 40 }); await queue.close(); await until(() => !alive(+readFileSync(at("server"), "utf8"))); rmSync(at("hang"));
   writeFileSync(at("fail"), ""); queue = new TranscriptQueue(store, transcripts, tools); await until(() => queue.state(id)!.state === "failed"); assert.match(queue.state(id)!.reason!, /Pages 41 to 45/); assert.equal(starts(), "40 5 5 5", "one more try, and no page that was read is read again"); rmSync(at("fail"));
   queue.request(id); await until(() => queue.state(id)!.state === "ready"); assert.equal(starts(), "40 5 5 5 5"); const { items } = transcripts.text(id, { s: 44, o: 0, e: 0 }, 100); assert.match(items[0].text, /number 4\./); assert.equal(items[0].page, 45);
+  const node = process.execPath; await queue.remove(id); process.execPath = at("no-node"); try { queue.request(id); await until(() => queue.state(id)!.state === "failed"); assert.match(queue.state(id)!.reason!, /could not start/); } finally { process.execPath = node; }
+  await queue.close(); writeFileSync(join(dir, "transcripts/queue.json"), JSON.stringify([{ id: "a book that is gone" }, { id }])); queue = new TranscriptQueue(store, transcripts, tools); await until(() => queue.state(id)!.state === "ready");
   await queue.remove(id); assert.equal(existsSync(join(dir, "transcripts", id)), false); assert.deepEqual(queue.state(id), { state: "none" }); await queue.close(); rmSync(tools, { recursive: true, force: true });
 });

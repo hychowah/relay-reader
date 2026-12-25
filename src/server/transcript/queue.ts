@@ -42,13 +42,17 @@ export class TranscriptQueue {
   async #stop() { const now = this.#now; if (!now) return; if (now.process.connected) now.process.disconnect(); await now.ended; }
   #keep() { writeFileSync(`${this.#file}.new`, JSON.stringify(this.#asked)); renameSync(`${this.#file}.new`, this.#file); this.#store.tell({ type: "library" }); }
   #next() {
-    const id = this.#asked.find((a) => !a.failed)?.id; if (!id || !this.#tools || this.#now || this.#closed) return;
-    const child = fork(join(import.meta.dirname, "worker.ts"), [this.#store.dir, this.#tools, id, this.#store.original(id).path]), ended = Promise.withResolvers<void>(), now = this.#now = { id, process: child, done: 0, ended: ended.promise }; let failed = "The work stopped unexpectedly. Try again.";
-    child.on("message", (news: News) => { if ("failed" in news) failed = news.failed; else { now.done = news.done; this.#store.tell({ type: "library" }); } });
-    child.once("exit", (code) => {
+    if (!this.#tools || this.#now || this.#closed) return;
+    if (this.#asked.some((a) => !this.#store.has(a.id))) { this.#asked = this.#asked.filter((a) => this.#store.has(a.id)); this.#keep(); } // As after a backup of the library was put back.
+    const id = this.#asked.find((a) => !a.failed)?.id; if (!id) return; const ended = Promise.withResolvers<void>(); let failed = "The work stopped unexpectedly. Try again.";
+    const end = (made: boolean) => {
       this.#now = null; const wanted = this.#asked.some((a) => a.id === id);
-      if (wanted && !this.#closed) { this.#asked = code === 0 ? this.#asked.filter((a) => a.id !== id) : this.#asked.map((a) => a.id === id ? { id, failed } : a); this.#keep(); }
+      if (wanted && !this.#closed) { this.#asked = made ? this.#asked.filter((a) => a.id !== id) : this.#asked.map((a) => a.id === id ? { id, failed } : a); this.#keep(); }
       ended.resolve(); this.#next();
-    });
+    }, unstarted = (error: unknown) => { console.error(error); failed = "The work could not start. Try again."; end(false); };
+    let child: ChildProcess; try { child = fork(join(import.meta.dirname, "worker.ts"), [this.#store.dir, this.#tools, id, this.#store.original(id).path]); } catch (error) { return unstarted(error); } // Without memory it throws; without the program it tells later.
+    const now = this.#now = { id, process: child, done: 0, ended: ended.promise };
+    child.on("message", (news: News) => { if ("failed" in news) failed = news.failed; else { now.done = news.done; this.#store.tell({ type: "library" }); } });
+    child.once("exit", (code) => end(code === 0)); child.on("error", (error) => { if (child.pid === undefined) unstarted(error); else console.error(error); });
   }
 }
