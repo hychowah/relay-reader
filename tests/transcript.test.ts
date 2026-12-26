@@ -93,12 +93,12 @@ test("the agent asks the books, reads on, and gets a place to show for every ite
   await app.request(`/api/books/${id}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(transcripts.books().size, 0, "a deleted book leaves no transcript");
 });
 
-// Stands in for Marker: notes each start, then reads the pages. Files beside it make it wait (`hang`), or name the numbers of pages at which it fails (`fail`) or reads nothing (`blank`).
+// Stands in for Marker: notes each start, then reads the pages. When it waits it has started a server in a process group of its own, as Marker does, and never ends it. Files beside it make it wait (`hang`), or name the numbers of pages at which it fails (`fail`) or reads nothing (`blank`).
 const FAKE = `#!${process.execPath}
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"; import { spawn } from "node:child_process";
 const { openPdf } = await import(${JSON.stringify(join(import.meta.dirname, "../src/server/pdf.ts"))}), tools = process.env.HF_HOME.slice(0, -3), pdf = await openPdf("pages.pdf"), { w, h } = await pdf.page(0), named = (file) => existsSync(tools + file) && readFileSync(tools + file, "utf8").split(" ").includes(String(pdf.pages));
 appendFileSync(tools + "/starts", pdf.pages + " "); if (named("/fail")) process.exit(3);
-if (pdf.pages < 40 && existsSync(tools + "/hang")) { writeFileSync(tools + "/server", String(spawn("sleep", ["60"]).pid)); while (existsSync(tools + "/hang")) await new Promise((ok) => setTimeout(ok, 25)); }
+if (pdf.pages < 40 && existsSync(tools + "/hang")) { writeFileSync(tools + "/server", String(spawn("sleep", ["60"], { detached: true }).pid)); while (existsSync(tools + "/hang")) await new Promise((ok) => setTimeout(ok, 25)); }
 mkdirSync("out/pages", { recursive: true }); const pages = [...Array(pdf.pages).keys()];
 writeFileSync("out/pages/pages.json", JSON.stringify({ page_info: Object.fromEntries(pages.map((p) => [p, { bbox: [0, 0, w, h] }])), blocks: named("/blank") ? [] : pages.map((p) => ({ id: "/page/" + p + "/Text/0", block_type: "Text", html: "<p>Read by the tool, number " + p + ".</p>", bbox: [0, 0, w, h] })) })); process.exit(0);
 `;
@@ -138,7 +138,7 @@ test("at 7 the night's book stops, no restart by day goes on with it, and the ne
 });
 
 test("a book the user asked for is not stopped at 7, also when the night had begun it", async () => {
-  const n = await nights(2, 3), [night, day] = n.ids; for (const [id, begin] of [[night, () => n.tick(1, 6)], [day, () => {}]] as const) { rmSync(n.at("server"), { force: true }); writeFileSync(n.at("hang"), ""); begin(); n.queue.request(id); await until(() => existsSync(n.at("server"))); n.tick(1, 7); rmSync(n.at("hang")); await until(() => n.is(id) === "ready"); }
+  const n = await nights(2, 3), [night, day] = n.ids; for (const [id, begin] of [[night, () => n.tick(1, 6)], [day, () => {}]] as const) { rmSync(n.at("server"), { force: true }); writeFileSync(n.at("hang"), ""); begin(); n.queue.request(id); await until(() => existsSync(n.at("server"))); n.tick(1, 7); rmSync(n.at("hang")); await until(() => n.is(id) === "ready"); assert.equal(alive(+readFileSync(n.at("server"), "utf8")), false, "Marker ended and its server did not"); }
   assert.equal(n.starts(), "2 3");
 });
 

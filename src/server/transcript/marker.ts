@@ -1,6 +1,6 @@
 // The only file that knows Marker, the tool that reads page pictures (https://github.com/datalab-to/marker).
 import { spawn } from "node:child_process";
-import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import type { Area } from "../../shared/types.ts";
 import type { Picture } from "../pdf.ts";
@@ -38,16 +38,21 @@ function pictureBook(pictures: Picture[]): Buffer {
   });
   const table = at; put(`xref\n0 ${starts.length + 1}\n0000000000 65535 f \n${starts.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer<</Size ${starts.length + 1}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF`); return Buffer.concat(parts);
 }
+/** Ends every process that runs in a folder. Marker starts its model server in a session of its own and ends it only when it ends well itself; left alone, the server keeps the graphics memory. Its folder is what still tells whose it is. Linux only. */
+async function endAllIn(folder: string) {
+  const at = await realpath(folder);
+  for (const pid of await readdir("/proc")) if (/^\d+$/.test(pid) && await readlink(`/proc/${pid}/cwd`).catch(() => "") === at) try { process.kill(+pid, "SIGKILL"); } catch { /* It has ended. */ }
+}
 /** Reads some page pictures, JPEGs, and gives Marker's own output, for `blocksOf`. `tools` holds Marker in `marker/`, llama.cpp in `llama/` and the model in `hf/`; `work` is an empty folder for its files and its log. */
 export async function transcribe(pictures: Picture[], tools: string, work: string, signal: AbortSignal): Promise<string> {
   await rm(work, { recursive: true, force: true }); await mkdir(work, { recursive: true }); await writeFile(join(work, "pages.pdf"), pictureBook(pictures));
   const log = await open(join(work, "marker.log"), "w");
   try {
     signal.throwIfAborted();
-    // Its own process group, so the model server that Marker starts ends with it. That server's cache of old prompts takes gigabytes, and no page is ever read twice.
+    // Its own process group, so what Marker starts ends with it; the model server needs `endAllIn`. That server's cache of old prompts takes gigabytes, and no page is ever read twice.
     const run = spawn(join(tools, "marker/bin/marker_single"), ["pages.pdf", "--mode", "accurate", "--output_format", "chunks", "--output_dir", "out"], { cwd: work, detached: true, stdio: ["ignore", log.fd, log.fd], env: { ...process.env, HF_HOME: join(tools, "hf"), PATH: [join(tools, "llama/bin"), process.env.PATH].join(delimiter), SURYA_INFERENCE_BACKEND: "llamacpp", SURYA_INFERENCE_PARALLEL: "2", LLAMA_ARG_CACHE_RAM: "0" } });
     const end = (how: NodeJS.Signals) => { try { if (run.pid) process.kill(-run.pid, how); } catch { /* All of it has ended. */ } }, stop = AbortSignal.any([signal, AbortSignal.timeout(LIMIT)]), halt = () => end("SIGKILL"); stop.addEventListener("abort", halt, { once: true });
-    const code = await new Promise<number | null>((ok, no) => { run.once("error", no); run.once("exit", ok); }).finally(() => { stop.removeEventListener("abort", halt); end("SIGTERM"); });
+    const code = await new Promise<number | null>((ok, no) => { run.once("error", no); run.once("exit", ok); }).finally(async () => { stop.removeEventListener("abort", halt); end("SIGTERM"); await endAllIn(work); });
     stop.throwIfAborted(); if (code !== 0) throw new Error(`Marker ended with code ${code}. ${(await readFile(join(work, "marker.log"), "utf8")).slice(-2000)}`);
   } finally { await log.close(); }
   const json = await readFile(join(work, "out/pages/pages.json"), "utf8"), read = Object.keys((JSON.parse(json) as { page_info: object }).page_info).length; if (read !== pictures.length) throw new Error(`Marker read ${read} of ${pictures.length} pages.`);
