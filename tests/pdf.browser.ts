@@ -48,7 +48,7 @@ test("a light theme stays light after a PDF is opened on a dark device", async (
 });
 test("a PDF can be prepared for Relay, and a number to check opens on its page", async () => {
   const p = await a.open(PHONE), menu = async (item: string) => { await p.click(".book:has(.fmt) .dots"); await p.click(`.menu li >> text=${item}`); };
-  await menu("Prepare for Relay"); await p.click(".prompt >> text=Prepare >> nth=-1"); await p.waitForSelector(".book >> text=Could not be prepared"); await menu("Prepare for Relay"); await p.waitForSelector(".prompt >> text=Pages 1 to 2 could not be read."); await p.click("text=Not now");
+  await menu("Prepare for Relay"); await p.waitForSelector(".prompt >> text=by itself at night"); await p.click(".prompt >> text=Prepare >> nth=-1"); await p.waitForSelector(".book >> text=Could not be prepared"); await menu("Prepare for Relay"); await p.waitForSelector(".prompt >> text=Pages 1 to 2 could not be read."); await p.click("text=Not now");
   const bytes = pdf([[{ x: 60, y: 100, text: "Wear limits" }], [{ x: 60, y: 100, text: "100 4 6.9" }]]), other = await a.store.add(bytes, "wear.pdf"), file = await openPdf(bytes); a.transcripts.save(other.id, build(blocksOf(marked([[1, "TableGroup", [50, 60, 300, 110], "<p>Table 2.1 Wear</p><table><tr><td>100</td><td>4</td><td>7.9</td></tr></table>"]]), 0), [await file.page(0), await file.page(1)], [])); await file.close();
   await p.reload(); await p.click(".book:has-text('wear') .dots"); await p.click(".menu li >> text=Numbers to check (1)"); await p.click(".panel .toc button:has-text('Table 2.1')"); await p.waitForSelector(".lamp"); assert.match(await p.locator(".where").innerText(), /Page 2/);
 });

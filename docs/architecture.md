@@ -25,7 +25,7 @@ instead (`"12@86,51,213,43"`; `Target` in `types.ts`).
 | `src/server/pdf.ts` | pdf.js on the server: a page's text with its boxes, contents, and pictures of pages |
 | `src/server/import/` | One file for each format, and `clean.ts`, the only place that decides which markup is safe |
 | `src/server/store.ts` | SQLite and the book files; the rules for the latest page and for notes changed twice |
-| `src/server/transcript/` | The better text of a prepared PDF. `marker.ts` is the only file that knows the tool that reads the pages; `build.ts` turns its output into items and passages and checks the numbers; `transcripts.ts` keeps and searches them; `queue.ts` starts `worker.ts`, a process that makes one book's transcript |
+| `src/server/transcript/` | The better text of a prepared PDF. `marker.ts` is the only file that knows the tool that reads the pages; `build.ts` turns its output into items and passages and checks the numbers; `transcripts.ts` keeps and searches them; `queue.ts` chooses the next book, by request or at night, and starts `worker.ts`, a process that makes one book's transcript |
 | `src/server/app.ts` | The page's API, live events and safety headers |
 | `src/server/relay.ts` | What Relay's agent can read, and its instructions |
 | `src/client/surface.ts` | What the reader needs from a page of either kind, and the agent's light |
@@ -89,6 +89,8 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
 - **What a tool wrote is kept** in `transcripts/<book>/`, 40 pages a file, as it came. Reading a book takes an hour, so work that
   stopped goes on after the last file, and after a change to
   `build.ts` a `POST` to `/api/books/<id>/transcript` builds a prepared book again from those files.
+- **Only the user or the night starts the graphics card.** `transcripts/queue.json` holds what the user asked for and what failed.
+  The night's books are worked out from the library each time and never written there, so a restart by day starts none of them.
 - **Whose page it is.** Only turning a page moves the saved place. A page the agent opens never does,
   until "Read from here". A link, search hit or chapter counts once the user reads on from it.
 - **Two devices.** The latest page read wins. A device in use is offered the newer page, never moved.

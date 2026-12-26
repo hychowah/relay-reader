@@ -14,7 +14,9 @@ read on any device; the page, bookmarks, highlights and notes stay in step.
   can be saved as a note. It can also look at a PDF page, for a figure or to check an equation.
 - **Engineering books:** a PDF can be prepared for Relay: the server reads its tables and equations from the pages. Relay
   then answers a question from the passages that fit it best, with their pages. Numbers that may have been misread are
-  marked, and listed for you to check.
+  marked, and listed for you to check. From 2 to 7 o'clock at night, its own time, the server prepares
+  by itself every PDF that is not prepared yet, except scans. To have one sooner, or to try again one that failed, choose
+  "Prepare for Relay" in the book's menu; it comes next.
 
 Copy-protected books cannot be opened.
 
@@ -31,7 +33,7 @@ npm start        # builds the page, then serves http://127.0.0.1:3267
 | --- | --- | --- |
 | `PORT`, `HOST` | `3267`, `127.0.0.1` | Where the server listens |
 | `READER_DATA_DIR` | `~/.local/share/relay-reader` | The library: back up this folder |
-| `READER_TOOLS_DIR` | none | The tools that prepare a PDF for Relay (below). Without them the library offers no such thing |
+| `READER_TOOLS_DIR` | none | The tools that prepare a PDF for Relay (below). Without them the library offers no such thing, and nothing runs at night |
 | `READER_HOSTS` | none | Other host names the reader is reached by, separated by commas |
 | `RELAY_ALLOWED_ORIGINS` | Relay on this computer | Relay addresses allowed to show the reader |
 

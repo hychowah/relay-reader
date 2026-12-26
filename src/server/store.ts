@@ -62,6 +62,8 @@ export class Store {
   }
   list(): BookSummary[] { return (this.#db.prepare("SELECT * FROM books").all() as unknown as Row[]).map((r) => this.#summary(r)); }
   has(id: string): boolean { return !!this.#db.prepare("SELECT 1 FROM books WHERE id = ?").get(id); }
+  /** How many characters each section has. */
+  lengths(id: string): number[] { return JSON.parse(this.#row(id).lengths); }
   book(id: string): BookDetail {
     const row = this.#row(id), progress = this.#progress(id); const text = progress ? this.#load(id).texts[progress.s] ?? "" : "";
     return { ...this.#summary(row), lengths: JSON.parse(row.lengths), toc: JSON.parse(row.toc), css: row.css, vertical: !!row.vertical, progress, quote: progress ? text.slice(progress.o, progress.o + 220).replace(/\s+/g, " ").trim() : "" };
