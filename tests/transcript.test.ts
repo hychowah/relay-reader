@@ -93,10 +93,10 @@ test("the agent asks the books, reads on, and gets a place to show for every ite
   await app.request(`/api/books/${id}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(transcripts.books().size, 0, "a deleted book leaves no transcript");
 });
 
-// Stands in for Marker: notes each start, then reads the pages. Files beside it make it wait (`hang`), or name the number of pages at which it fails (`fail`) or reads nothing (`blank`).
+// Stands in for Marker: notes each start, then reads the pages. Files beside it make it wait (`hang`), or name the numbers of pages at which it fails (`fail`) or reads nothing (`blank`).
 const FAKE = `#!${process.execPath}
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"; import { spawn } from "node:child_process";
-const { openPdf } = await import(${JSON.stringify(join(import.meta.dirname, "../src/server/pdf.ts"))}), tools = process.env.HF_HOME.slice(0, -3), pdf = await openPdf("pages.pdf"), { w, h } = await pdf.page(0), named = (file) => existsSync(tools + file) && +readFileSync(tools + file, "utf8") === pdf.pages;
+const { openPdf } = await import(${JSON.stringify(join(import.meta.dirname, "../src/server/pdf.ts"))}), tools = process.env.HF_HOME.slice(0, -3), pdf = await openPdf("pages.pdf"), { w, h } = await pdf.page(0), named = (file) => existsSync(tools + file) && readFileSync(tools + file, "utf8").split(" ").includes(String(pdf.pages));
 appendFileSync(tools + "/starts", pdf.pages + " "); if (named("/fail")) process.exit(3);
 if (pdf.pages < 40 && existsSync(tools + "/hang")) { writeFileSync(tools + "/server", String(spawn("sleep", ["60"]).pid)); while (existsSync(tools + "/hang")) await new Promise((ok) => setTimeout(ok, 25)); }
 mkdirSync("out/pages", { recursive: true }); const pages = [...Array(pdf.pages).keys()];
@@ -143,11 +143,22 @@ test("a book the user asked for is not stopped at 7, also when the night had beg
 });
 
 test("a book that fails at night holds up no other, and no later night tries it again", async () => {
-  const n = await nights(3, 4, 2), [broken, blank, good] = n.ids; writeFileSync(n.at("fail"), "3"); writeFileSync(n.at("blank"), "4"); n.tick(1, 2); await until(() => n.is(good) === "ready");
-  n.tick(1, 7); n.tick(2, 2); assert.deepEqual([broken, blank].map((id) => n.queue.state(id)), [{ state: "failed", reason: "Pages 1 to 3 could not be read." }, { state: "failed", reason: "Nothing could be read from this book." }]); assert.equal(n.starts(), "3 3 4 2");
+  const n = await nights(3, 2, 4), [broken, good, blank] = n.ids; writeFileSync(n.at("fail"), "3"); writeFileSync(n.at("blank"), "4"); n.tick(1, 2); await until(() => n.is(blank) === "failed"); assert.equal(n.is(good), "ready");
+  n.tick(1, 7); n.tick(2, 2); assert.deepEqual([broken, blank].map((id) => n.queue.state(id)), [{ state: "failed", reason: "Pages 1 to 3 could not be read." }, { state: "failed", reason: "Nothing could be read from this book." }]); assert.equal(n.starts(), "3 3 2 4");
+});
+
+test("two books that fail in a row end the night, and get one more try after the others", async () => {
+  const n = await nights(2, 3, 4), [one, two, other] = n.ids; writeFileSync(n.at("fail"), "2 3"); n.tick(1, 2); await until(() => n.is(two) === "failed"); n.tick(1, 3); assert.deepEqual([n.is(one), n.is(other), n.starts()], ["failed", "none", "2 2 3 3"]);
+  n.tick(1, 7); await n.queue.close(); n.queue = n.open(); n.tick(2, 2); await until(() => n.starts() === "2 2 3 3 4 2 2 3 3" && n.is(two) === "failed"); assert.deepEqual([n.is(one), n.is(other)], ["failed", "ready"]);
+  n.tick(2, 7); n.tick(3, 2); assert.deepEqual([n.is(one), n.is(two)], ["failed", "failed"], "they are not tried a third time");
 });
 
 test("a book deleted while the night reads it is not taken up again", async () => {
   const n = await nights(2), [id] = n.ids, app = createApp({ store: n.store, transcripts: n.transcripts, queue: n.queue, clientDir: dir, relayOrigins: [] }); writeFileSync(n.at("hang"), ""); n.tick(1, 2); await until(() => existsSync(n.at("server")));
   assert.equal((await app.request(`/api/books/${id}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } })).status, 200); assert.throws(() => n.queue.state(id), /not in the library/, "work on it would still have a state"); assert.equal(existsSync(join(n.store.dir, "transcripts", id)), false);
+});
+
+test("a book that failed when the user asked for it is not tried again by itself, also when the night had failed on it", async () => {
+  const n = await nights(2, 3), [asked, other] = n.ids; writeFileSync(n.at("fail"), "2 3"); n.tick(1, 2); await until(() => n.is(other) === "failed"); n.queue.request(asked); await until(() => n.starts() === "2 2 3 3 2 2" && n.is(asked) === "failed");
+  n.tick(1, 7); n.tick(2, 2); assert.equal(n.is(other), "working"); await until(() => n.is(other) === "failed"); assert.equal(n.is(asked), "failed", "its turn would be now");
 });

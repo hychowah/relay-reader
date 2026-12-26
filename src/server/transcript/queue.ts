@@ -1,6 +1,6 @@
 // Which book gets its transcript next, and the one process that makes it. First come the books the user asked for, in
-// `transcripts/queue.json`; at night also the PDFs that have none yet. The night's books are never written down, so only the
-// night goes on with them.
+// `transcripts/queue.json`; at night also the PDFs that have none yet. What the night takes is never written down as asked for,
+// so only the night goes on with it.
 import { fork, type ChildProcess } from "node:child_process";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -15,10 +15,14 @@ const SCANNED = 100;
 /** The hours, local time, in which PDFs that nobody asked for are prepared too. */
 const NIGHT = { from: 2, to: 7 };
 
+interface Asked { id: string; failed?: string; again?: boolean }
+
 export class TranscriptQueue {
   readonly #store: Store; readonly #transcripts: Transcripts; readonly #tools: string | undefined; readonly #file: string;
-  /** Books the user asked for, the first one first, and books that failed, with the reason. One that failed is left alone, also at night, until it is asked for. */
-  #asked: { id: string; failed?: string }[] = []; #now: { id: string; process: ChildProcess; done: number; stopped: boolean; ended: Promise<void> } | null = null; #night = false; #closed = false;
+  /** Books the user asked for, the first one first, and books that failed, with the reason. One that failed is left alone, also at night, until it is asked for; only one with `again` gets one more try by itself. */
+  #asked: Asked[] = []; #now: { id: string; process: ChildProcess; done: number; stopped: boolean; ended: Promise<void> } | null = null; #night = false; #closed = false;
+  /** The entries of the night's books that failed one after the other, null for one that had its second try. Two end the night: the fault may be the computer's, such as a graphics card in use, and would fail every book. */
+  #failures: (Asked | null)[] = [];
   /** `tools` is the folder that `transcribe` in marker.ts describes. Without it nothing new is made. Books the user asked for before go on at once. */
   constructor(store: Store, transcripts: Transcripts, tools?: string) {
     this.#store = store; this.#transcripts = transcripts; this.#tools = tools; this.#file = join(store.dir, "transcripts", "queue.json");
@@ -32,12 +36,12 @@ export class TranscriptQueue {
   }
   request(id: string) {
     const refusal = this.#refusal(id); if (!this.#tools) throw new StoreError(400, "The tools that prepare a book are not set up. See READER_TOOLS_DIR."); if (refusal) throw new StoreError(400, refusal);
-    if (this.#asked.some((a) => a.id === id && !a.failed)) return; this.#asked = [...this.#asked.filter((a) => a.id !== id), { id }]; this.#keep(); this.#next();
+    if (this.#wanted(id)) return; this.#asked = [...this.#asked.filter((a) => a.id !== id), { id }]; this.#keep(); this.#next();
   }
-  /** Tells the queue the time; call it every minute. At night the PDFs nobody asked for are prepared too, one after the other. When the night ends, such a book stops, and goes on the next night. A book the user asked for is never stopped. */
+  /** Tells the queue the time; call it every minute. At night the PDFs nobody asked for are prepared too, one after the other. When the night ends, such a book stops, and goes on the next night. Two that fail in a row end the night early, until a book is made that the user asked for; those two are tried once more, after the others. A book the user asked for is never stopped. */
   tick(now: Date) {
-    this.#night = now.getHours() >= NIGHT.from && now.getHours() < NIGHT.to; const id = this.#now?.id;
-    if (!this.#night && id && !this.#asked.some((a) => a.id === id)) void this.#stop(); else this.#next();
+    this.#night = now.getHours() >= NIGHT.from && now.getHours() < NIGHT.to; if (!this.#night) this.#failures = [];
+    if (!this.#night && this.#now && !this.#wanted(this.#now.id)) void this.#stop(); else this.#next();
   }
   /** Stops the work on a book and deletes all that was made of it. `id` names a folder, so it must be one the store gave. The store lets the book go first, or the night would take it up again. */
   async remove(id: string) {
@@ -54,14 +58,21 @@ export class TranscriptQueue {
     if (this.#store.original(id).format !== "pdf") return "Only a PDF can be prepared."; const lengths = this.#store.lengths(id);
     return lengths.reduce((a, b) => a + b, 0) < SCANNED * lengths.length ? "This PDF is a scan without text of its own, so the numbers read from it could not be checked." : null;
   }
-  #unasked() { return this.#store.list().find((b) => this.state(b.id)?.state === "none" && !this.#refusal(b.id))?.id; }
+  #wanted(id: string) { return this.#asked.some((a) => a.id === id && !a.failed); }
+  #unasked() { return this.#store.list().find((b) => this.state(b.id)?.state === "none" && !this.#refusal(b.id))?.id ?? this.#asked.find((a) => a.again)?.id; }
   #next() {
     if (!this.#tools || this.#now || this.#closed) return;
     if (this.#asked.some((a) => !this.#store.has(a.id))) { this.#asked = this.#asked.filter((a) => this.#store.has(a.id)); this.#keep(); } // As after a backup of the library was put back.
-    const id = this.#asked.find((a) => !a.failed)?.id ?? (this.#night ? this.#unasked() : undefined); if (!id) return; const ended = Promise.withResolvers<void>(); let failed = "The work stopped unexpectedly. Try again.";
+    const id = this.#asked.find((a) => !a.failed)?.id ?? (this.#night && this.#failures.length < 2 ? this.#unasked() : undefined); if (!id) return; const ended = Promise.withResolvers<void>(); let failed = "The work stopped unexpectedly. Try again.";
     const end = (made: boolean) => {
       const stopped = this.#now?.stopped; this.#now = null; // Work that was stopped did not fail.
-      if (stopped) this.#store.tell({ type: "library" }); else { this.#asked = this.#asked.filter((a) => a.id !== id); if (!made) this.#asked.push({ id, failed }); this.#keep(); }
+      if (stopped) this.#store.tell({ type: "library" });
+      else {
+        const wanted = this.#wanted(id), again = this.#asked.some((a) => a.id === id && a.again), entry: Asked = { id, failed }; this.#asked = this.#asked.filter((a) => a.id !== id);
+        if (made) this.#failures = []; else { this.#asked.push(entry); if (!wanted) this.#failures.push(again ? null : entry); }
+        if (this.#failures.length === 2) for (const f of this.#failures) if (f) f.again = true; // Without effect on a book that was asked for since: it has a new entry.
+        this.#keep();
+      }
       ended.resolve(); this.#next();
     }, unstarted = (error: unknown) => { console.error(error); failed = "The work could not start. Try again."; end(false); };
     let child: ChildProcess; try { child = fork(join(import.meta.dirname, "worker.ts"), [this.#store.dir, this.#tools, id, this.#store.original(id).path]); } catch (error) { return unstarted(error); } // Without memory it throws; without the program it tells later.

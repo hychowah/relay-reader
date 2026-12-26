@@ -90,7 +90,8 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   stopped goes on after the last file, and after a change to
   `build.ts` a `POST` to `/api/books/<id>/transcript` builds a prepared book again from those files.
 - **Only the user or the night starts the graphics card.** `transcripts/queue.json` holds what the user asked for and what failed.
-  The night's books are worked out from the library each time and never written there, so a restart by day starts none of them.
+  The night's books are worked out from the library each time and never asked for there, so a restart by day starts none of them.
+  Two that fail in a row end the night, since the fault may be the computer's. They are marked `again` there, for one more try after the others.
 - **Whose page it is.** Only turning a page moves the saved place. A page the agent opens never does,
   until "Read from here". A link, search hit or chapter counts once the user reads on from it.
 - **Two devices.** The latest page read wins. A device in use is offered the newer page, never moved.

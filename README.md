@@ -15,8 +15,9 @@ read on any device; the page, bookmarks, highlights and notes stay in step.
 - **Engineering books:** a PDF can be prepared for Relay: the server reads its tables and equations from the pages. Relay
   then answers a question from the passages that fit it best, with their pages. Numbers that may have been misread are
   marked, and listed for you to check. From 2 to 7 o'clock at night, its own time, the server prepares
-  by itself every PDF that is not prepared yet, except scans. To have one sooner, or to try again one that failed, choose
-  "Prepare for Relay" in the book's menu; it comes next.
+  by itself every PDF that is not prepared yet, except scans. If two fail one after the other, it stops for that night, since
+  the fault may be the computer's, and later tries those two once more, after the others. To have a book sooner, or to try
+  again one that failed, choose "Prepare for Relay" in its menu; it comes next.
 
 Copy-protected books cannot be opened.
 
