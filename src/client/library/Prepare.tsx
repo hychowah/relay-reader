@@ -5,7 +5,7 @@ import type { BookSummary, Doubt, Target } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { Dialog, Panel } from "../ui.tsx";
 
-/** The line under a book while it is being prepared, or when that failed. A prepared book says nothing. */
+/** The line under a book while it is being prepared, or when that failed. A prepared book has no line: its "PDF" label says "PDF · Text". */
 export function PrepareLine({ book: { transcript: t, pages } }: { book: BookSummary }) {
   if (t?.state === "waiting") return <span className="bs">Waiting to be prepared</span>;
   if (t?.state === "working") return <span className="bs">{`Preparing, page ${t.pages} of ${pages}`}</span>;
