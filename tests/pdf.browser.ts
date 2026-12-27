@@ -23,6 +23,11 @@ test("a highlight in a PDF sits on its words at every zoom and view", async () =
   await p.mouse.move(500, 400); await p.keyboard.down("Control"); await p.mouse.wheel(0, -200); await p.keyboard.up("Control"); await p.waitForTimeout(300); assert.ok(await off() < 3, `zoomed: ${await off()}`);
 });
 
+test("scrolling down a page and back up is reading at its top again, and a jump by itself is not reading", async () => {
+  const at = { s: 0, o: a.store.search(id, "Left 1.30").hits[0].o }; a.store.setProgress(id, { ...at, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(DESK); await p.click(".book .open"); await p.waitForSelector(".textLayer span"); await p.waitForTimeout(500); assert.equal(a.store.book(id).progress!.o, at.o);
+  const to = async (top: number) => { await p.evaluate((top) => { document.querySelector(".pdfhost")!.scrollTop = top; }, top); await p.waitForTimeout(500); return a.store.book(id).progress!; }; await p.keyboard.press("PageDown"); await p.waitForTimeout(500); while (a.store.book(id).progress!.s === 0) { await p.keyboard.press("PageDown"); await p.waitForTimeout(500); } assert.ok((await to(300)).o > 0); const { s, o } = await to(0); assert.deepEqual([s, o], [1, 0]); await p.close();
+});
+
 test("a figure can be boxed, marked and noted", async () => {
   a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); const p = await a.open(DESK); await p.click(".book .open"); await p.waitForSelector(".textLayer span"); await p.waitForTimeout(400); await p.click("[aria-label='Select a figure']"); await p.mouse.move(400, 300); await p.mouse.down(); await p.mouse.move(700, 460, { steps: 4 }); await p.mouse.up();
   await p.click(".selbar >> text=Note"); await p.fill("textarea", "The main figure"); await p.click("text=Done"); await p.waitForTimeout(300); const m = a.store.marks(id).find((x) => x.area)!; assert.equal(m.note, "The main figure"); assert.ok(m.area!.w > 100 && await p.locator(".pm.area").count() === 1);

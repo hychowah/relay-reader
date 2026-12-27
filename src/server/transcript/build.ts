@@ -1,10 +1,16 @@
 // Turns the blocks that were read from a book's page pictures into its transcript: items in reading order, each with its
-// place, headings, label and any doubt about its numbers, and the passages that a search ranks. It uses no files and no tool.
+// place, headings, label and any doubt about its numbers, and the passages that a search ranks. With it come the
+// chapters of the Text view, made in chapters.ts from the same blocks. It uses no files and no tool.
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import { chapterAt, targetId } from "../../shared/text.ts";
+import type { Chapter } from "../../shared/places.ts";
 import type { Area, TocItem } from "../../shared/types.ts";
 import type { PdfPage, Run } from "../pdf.ts";
+import { chaptersOf, type Entry } from "./chapters.ts";
 import type { Block, Kind } from "./marker.ts";
+
+/** Raise it when what a prepared book is built into changes, here, in chapters.ts or in what they take from marker.ts, pdf.ts and clean.ts: the queue then makes every prepared book again from what the tool wrote. */
+export const BUILT = 1;
 
 export interface Item {
   s: number;
@@ -27,7 +33,10 @@ export interface Item {
 export interface Reference { label: string; target: string; page: number }
 /** Items `from` to `to`, both included, that are searched and shown together, and the plain words that stand for them in a search: its headings with the titles of its tables and figures, and all it says. */
 export interface Passage { from: number; to: number; titles: string; words: string }
-export interface Transcript { items: Item[]; passages: Passage[] }
+/** `contents` are the PDF's own, each at the heading it names. `language` is Chinese or unknown. */
+export interface Transcript { items: Item[]; passages: Passage[]; chapters: Chapter[]; contents: TocItem[]; language: "zh" | "" }
+/** A block once its words are put right and its numbers compared: `box` is in points, `runs` are the stored words in it. */
+export interface Checked { s: number; kind: Block["kind"]; aside: boolean; html: string; box: Area; sideways: boolean; runs: Run[]; doubt: string | null }
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
 interface Table { head: string[]; rows: string[]; /** Rows after which the table can be cut: no cell reaches over the cut. */ cuts: Set<number> }
@@ -128,10 +137,15 @@ const SHORT = 80, BETWEEN = 200;
 const lines = (...parts: string[]) => parts.filter(Boolean).join("\n");
 const around = (a: Area, b: Area): Area => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; };
 
-function piecesOf(block: Block, page: PdfPage, before: number): Piece[] {
-  const box = page.fromPicture(block.box), { s, kind } = block, runs = page.runs.filter((r) => r.str.trim() && within(r, box)), first = runs[0], last = runs.at(-1);
-  const stored = runs.map((r) => r.str).join("\n"), nodes = parseFragment(spelled(block.html, stored)).childNodes;
-  const doubt = kind === "figure" || kind === "contents" ? null : numberDoubt(unmarked(words(nodes, " ")), stored, kind === "table", kind !== "table" && block.html.includes("<img"));
+/** The word check and the number check of a block. */
+function check(block: Block, page: PdfPage): Checked {
+  const box = page.fromPicture(block.box), { s, kind, aside } = block, runs = page.runs.filter((r) => r.str.trim() && within(r, box));
+  const stored = runs.map((r) => r.str).join("\n"), html = kind === "margin" ? block.html : spelled(block.html, stored), nodes = parseFragment(html).childNodes;
+  const doubt = kind === "figure" || kind === "contents" || kind === "margin" ? null : numberDoubt(unmarked(words(nodes, " ")), stored, kind === "table", kind !== "table" && block.html.includes("<img"));
+  return { s, kind, aside, html, box, sideways: page.sideways, runs, doubt };
+}
+function piecesOf({ s, kind, html, box, runs, doubt }: Checked, page: PdfPage, before: number): Piece[] {
+  const first = runs[0], last = runs.at(-1), nodes = parseFragment(html).childNodes;
   const piece: Piece = { placed: true, s, o: first?.o ?? before, kind: kind as Kind, label: null, text: "", notes: "", box, target: null, doubt };
   if (kind !== "table") {
     // Words that stand together in the stored text are shown as words, so a highlight of them keeps its quote.
@@ -184,6 +198,17 @@ const same = (t: string) => t.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p
 /** Where each contents entry leads, from the book's own chapter down to it. */
 function pathsOf(contents: TocItem[]) { const open: string[] = []; return new Map(contents.map((t) => { open.length = Math.min(open.length, t.depth); open.push(t.title); return [t, [...open]] as [TocItem, string[]]; })); }
 
+/** Each contents entry at the heading it names, which may be written otherwise, such as in capitals or without its number; else at the first block from its place on. */
+function entriesOf(contents: TocItem[], blocks: Checked[]): Entry[] {
+  const taken = new Set<number>(), names = blocks.map((b) => b.kind === "heading" ? same(words(parseFragment(b.html).childNodes)) : "");
+  return contents.map((t) => {
+    const title = same(t.title), first = blocks.findIndex((b) => b.s >= t.s), on = names.flatMap((name, i) => name && blocks[i].s === t.s && !taken.has(i) ? [i] : []);
+    const named = on.find((i) => names[i] === title) ?? on.find((i) => Math.min(names[i].length, title.length) > 2 && (names[i].includes(title) || title.includes(names[i])));
+    if (named !== undefined) taken.add(named); const later = blocks.findIndex((b) => b.s === t.s && (b.runs[0]?.o ?? -1) >= t.o), block = named ?? (later < 0 ? first < 0 ? blocks.length : first : later);
+    return { ...t, o: named === undefined ? t.o : blocks[named].runs[0]?.o ?? t.o, block };
+  });
+}
+
 function passagesOf(items: Item[]): Passage[] {
   const out: Passage[] = []; let from = 0;
   const close = (to: number) => {
@@ -202,13 +227,12 @@ function passagesOf(items: Item[]): Passage[] {
 
 /** `pages` are the book's pages, all of them; `blocks` are in reading order. */
 export function build(blocks: Block[], pages: PdfPage[], contents: TocItem[]): Transcript {
-  const byPage = Map.groupBy(blocks.filter((b) => b.kind !== "margin"), (b) => b.s);
+  const [text, margin] = [false, true].map((m) => blocks.filter((b) => (b.kind === "margin") === m).map((b) => check(b, pages[b.s]))), byPage = Map.groupBy(text, (b) => b.s);
   const read = pages.map((page, s) => { let o = 0; return joined((byPage.get(s) ?? []).flatMap((b) => { const found = piecesOf(b, page, o); o = found.at(-1)?.o ?? o; return found; })); });
-  // A chapter starts at its printed heading, which may be written otherwise than in the contents, such as in capitals.
-  const chapters = contents.map((t) => ({ ...t, o: read[t.s]?.find((p) => p.kind === "heading" && same(p.text) === same(t.title))?.o ?? t.o })), paths = pathsOf(chapters);
+  const chapters = entriesOf(contents, text), paths = pathsOf(chapters);
   // The PDF's own page numbers, or else the only number in the page's header or footer.
-  const margins = Map.groupBy(blocks.filter((b) => b.kind === "margin"), (b) => b.s);
-  const printed = pages.map((page, s) => page.label ?? margins.get(s)?.map((b) => { const box = page.fromPicture(b.box); return page.runs.filter((r) => within(r, box)).sort((x, y) => x.area.x - y.area.x).map((r) => r.str).join("").replace(/[^\p{L}\p{N}]/gu, ""); }).find((t) => /^\d{1,4}$/.test(t)) ?? null);
+  const margins = Map.groupBy(margin, (b) => b.s);
+  const printed = pages.map((page, s) => page.label ?? margins.get(s)?.map((b) => b.runs.toSorted((x, y) => x.area.x - y.area.x).map((r) => r.str).join("").replace(/[^\p{L}\p{N}]/gu, "")).find((t) => /^\d{1,4}$/.test(t)) ?? null);
   const items: Item[] = []; let chapter: TocItem | undefined, heading = "", last: Piece | undefined, titled: Piece | undefined;
   for (const [s, pieces] of read.entries()) {
     const top = pieces.findIndex((p) => p.kind !== "text" || p.text.length >= SHORT); let goesOn = false; // `top` is below a line such as "(continued)".
@@ -225,5 +249,6 @@ export function build(blocks: Block[], pages: PdfPage[], contents: TocItem[]): T
   }
   const labelled = new Map<string, Reference>(); for (const { label, target, s } of items) if (label && !labelled.has(labelKey(label))) labelled.set(labelKey(label), { label, target, page: s + 1 });
   for (const item of items) item.refersTo = mentions(item.text).flatMap((key) => labelled.get(key) ?? []).filter((r) => r.label !== item.label);
-  return { items, passages: passagesOf(items) };
+  const han = items.reduce((n, i) => n + (i.text.match(/\p{Script=Han}/gu)?.length ?? 0), 0), all = items.reduce((n, i) => n + i.text.length, 0);
+  return { items, passages: passagesOf(items), chapters: chaptersOf(text, chapters), contents: chapters.map(({ block: _, ...t }) => t), language: han > all * 0.2 ? "zh" : "" };
 }

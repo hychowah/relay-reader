@@ -1,4 +1,5 @@
 // Makes the transcript of one book, start to end, in a process of its own: `worker.ts <data folder> <tools folder> <book id> <PDF>`.
+// With an empty tools folder it only builds again what the tool wrote before.
 // The queue starts it. It reads the pages in batches and keeps each batch as the tool wrote it, so work that was stopped goes
 // on after the last one, and a book whose batches are all there is only built again. When the reader ends, it ends too.
 import { existsSync } from "node:fs";
@@ -19,6 +20,7 @@ const pdf = await openPdf(file), pages: PdfPage[] = []; for (let s = 0; s < pdf.
 const batches = Array.from({ length: Math.ceil(pages.length / BATCH) }, (_, i) => ({ first: i * BATCH, path: join(dir, `${String(i * BATCH).padStart(4, "0")}.json`) }));
 for (const { first, path } of batches) {
   tell({ done: first }); if (existsSync(path)) continue;
+  if (!tools) { tell({ failed: "Some of its pages were never read." }); process.exit(1); }
   const read = async () => { const pictures = []; for (const p of pages.slice(first, first + BATCH)) pictures.push(await p.draw({ side: SIDE, type: "jpeg" })); return transcribe(pictures, tools, join(dir, "work"), stop.signal); };
   try { const json = await read().catch((error) => { stop.signal.throwIfAborted(); console.error(error); return read(); }); await writeFile(`${path}.new`, json); await rename(`${path}.new`, path); }
   catch (error) { if (stop.signal.aborted) process.exit(1); console.error(error); tell({ failed: `Pages ${first + 1} to ${Math.min(first + BATCH, pages.length)} could not be read.` }); process.exit(1); }

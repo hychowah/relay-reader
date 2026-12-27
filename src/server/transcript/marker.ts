@@ -7,7 +7,7 @@ import type { Picture } from "../pdf.ts";
 
 export type Kind = "text" | "heading" | "list" | "equation" | "table" | "figure" | "caption" | "contents";
 /** One block as it was read, in reading order. `s` is the book's page, `box` the part of the page's upright picture it covers, in parts of its width and height. "margin" is a running header or footer. */
-export interface Block { s: number; kind: Kind | "margin"; html: string; box: Area }
+export interface Block { s: number; kind: Kind | "margin"; html: string; box: Area; /** A footnote: it stands outside the run of the text. */ aside: boolean }
 
 const KINDS: Record<string, Block["kind"]> = { SectionHeader: "heading", ListGroup: "list", Equation: "equation", Table: "table", TableGroup: "table", Form: "table", Caption: "caption", TableOfContents: "contents", PageHeader: "margin", PageFooter: "margin", Picture: "figure", Diagram: "figure", Figure: "figure", PictureGroup: "figure", FigureGroup: "figure", ComplexRegion: "figure" };
 
@@ -20,7 +20,7 @@ export function blocksOf(json: string, first: number): Block[] {
     // It sometimes reads the same blocks of a page twice. The first reading counts.
     const place = [page, block_type, x0, y0, x1, y1].join(); if (seen.has(place)) return []; seen.add(place);
     // Marker describes pictures in words of its own. They are not the book's, so they stop here.
-    return { s: first + page, kind: KINDS[block_type] ?? "text", html: html.replace(/<img\b(?:"[^"]*"|'[^']*'|[^'">])*>/g, "<img>"), box: { x: x0 / w, y: y0 / h, w: (x1 - x0) / w, h: (y1 - y0) / h } };
+    return { s: first + page, kind: KINDS[block_type] ?? "text", aside: block_type === "Footnote", html: html.replace(/<img\b(?:"[^"]*"|'[^']*'|[^'">])*>/g, "<img>"), box: { x: x0 / w, y: y0 / h, w: (x1 - x0) / w, h: (y1 - y0) / h } };
   });
 }
 

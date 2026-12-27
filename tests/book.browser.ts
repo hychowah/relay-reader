@@ -172,6 +172,14 @@ test("a last spread of one column starts on the left and leaves the right side e
   await p.close(); await a.store.remove(half);
 });
 
+test("wide tables keep their highlights when they get boxes, and add no blank pages", async () => {
+  const table = `</p><table><tr>${Array.from({ length: 7 }, (_, i) => `<td>cellword${i + 1}</td>`).join("")}</tr></table><p>`, wide = (await a.store.add(epub({ title: "Wide", chapters: [{ title: "One", paragraphs: [...Array.from({ length: 60 }, (_, i) => `Line ${i} of the pond, where the water stood still. `.repeat(3)), table.slice(0, -3) + table.slice(4), "The last words."] }, { title: "Two", paragraphs: ["Next chapter."] }] }), "wide.epub")).id;
+  const o = a.store.search(wide, "cellword2").hits[0]; a.store.putMark("wide-mark-1", { bookId: wide, kind: "highlight", color: "pink", s: o.s, o: o.o, e: o.e, quote: "cellword2", note: "", noteRev: 0, area: null });
+  const p = await a.open({ viewport: { width: 940, height: 500 } }); a.store.setProgress(wide, { s: 0, o: o.o, at: Date.now(), device: "t", deviceName: "t" }); await p.click(".book:has-text('Wide') .open"); await p.waitForSelector(".bk td"); await p.waitForTimeout(400); assert.equal(await p.locator(".pan.on").count(), 0); assert.equal((await lit(p, "hl-pink"))[0].text, "cellword2");
+  for (const size of [{ width: 1280, height: 420 }, { width: 1280, height: 1000 }]) { await p.setViewportSize(size); await p.waitForTimeout(400); assert.equal(await p.locator(".pan.on").count(), 2); assert.equal((await lit(p, "hl-pink"))[0].text, "cellword2"); }
+  await p.keyboard.press("PageDown"); await p.waitForTimeout(400); if (!await p.locator("text=Next chapter.").count()) { await p.keyboard.press("PageDown"); await p.waitForTimeout(400); } assert.equal(await p.locator("text=Next chapter.").count(), 1); await p.close(); await a.store.remove(wide);
+});
+
 test("a highlight stays on its words, and the page on its place, through every size and layout", async () => {
   const p = await a.open(); await openBook(p); await p.click("[aria-label^='Contents']"); await p.click(".toc button:has-text('Noon')"); await p.waitForTimeout(300);
   await p.click("[aria-label='Contents, bookmarks and search']"); await p.keyboard.press("ArrowRight"); await p.waitForTimeout(250);

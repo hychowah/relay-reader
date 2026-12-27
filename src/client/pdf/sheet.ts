@@ -17,7 +17,7 @@ const NAMES = { full: "Full width", left: "Left column", right: "Right column" }
 
 export class Sheet {
   readonly #host: HTMLElement; readonly #crop: HTMLElement; readonly #sheet: HTMLElement; readonly #events: SheetEvents; #pdf: pdfjs.PDFDocumentProxy | null = null; #task: pdfjs.PDFDocumentLoadingTask | null = null;
-  #now: Loaded | null = null; #cache = new Map<number, Promise<Loaded>>(); #stop = 0; #view: View = "auto"; #zoom = 1; #scale = 1; #marks: MarkLike[] = []; #lamp: { target: Target; element: HTMLElement } | null = null; #divs: HTMLElement[] = []; #render: pdfjs.RenderTask | null = null; #ticket = 0; #observer: ResizeObserver; #draw = 0; #moving = 0; #again = false;
+  #now: Loaded | null = null; #cache = new Map<number, Promise<Loaded>>(); #stop = 0; #view: View = "auto"; #put = 0; #zoom = 1; #scale = 1; #marks: MarkLike[] = []; #lamp: { target: Target; element: HTMLElement } | null = null; #divs: HTMLElement[] = []; #render: pdfjs.RenderTask | null = null; #ticket = 0; #observer: ResizeObserver; #draw = 0; #moving = 0; #again = false;
   constructor(host: HTMLElement, events: SheetEvents) {
     this.#host = host; this.#events = events; this.#crop = document.createElement("div"); this.#crop.className = "crop"; this.#sheet = document.createElement("div"); this.#sheet.className = "sheet"; this.#crop.append(this.#sheet); host.replaceChildren(this.#crop);
     let size = ""; this.#observer = new ResizeObserver(() => { const now = `${host.clientWidth}x${host.clientHeight}`; if (now !== size && host.clientWidth) { size = now; void this.#show(this.#keep()); } }); this.#observer.observe(host);
@@ -91,7 +91,7 @@ export class Sheet {
     }
     const stops = this.#stops(); let stop = to.stop === "last" ? stops.length - 1 : Math.min(to.stop ?? 0, stops.length - 1), y = to.y;
     const box = to.area ?? (to.o && y === undefined ? this.#runBox(to.o) : null); if (box) { y = box.y; stop = this.#stopOf(box); } else if (y !== undefined) stop = this.#stopOf({ x: l.w / 2, y, w: 1, h: 1 });
-    this.#stop = Math.max(0, stop); this.#place(); this.#host.scrollLeft = (this.#host.scrollWidth - this.#host.clientWidth) / 2; const a = stops[this.#stop]; this.#host.scrollTop = to.stop === "last" ? this.#host.scrollHeight : y !== undefined && a ? Math.max(0, (y - a.y) * this.#scale - this.#host.clientHeight * 0.18) : 0;
+    this.#stop = Math.max(0, stop); this.#place(); this.#host.scrollLeft = (this.#host.scrollWidth - this.#host.clientWidth) / 2; const a = stops[this.#stop]; this.#host.scrollTop = to.stop === "last" ? this.#host.scrollHeight : y !== undefined && a ? Math.max(0, (y - a.y) * this.#scale - this.#host.clientHeight * 0.18) : 0; this.#put = this.#host.scrollTop;
     this.#events.onPlace(this.place(), by); if (n + 1 < this.#pdf.numPages) void this.#load(n + 1).catch(() => {});
   }
   #stopOf(b: Area) { const cx = b.x + b.w / 2, cy = b.y + b.h / 2, d = (r: Area) => Math.max(0, r.x - cx, cx - r.x - r.w) + Math.max(0, r.y - cy, cy - r.y - r.h); const stops = this.#stops(); let best = 0; stops.forEach((r, i) => { if (d(r) < d(stops[best])) best = i; }); return best; }
@@ -99,7 +99,8 @@ export class Sheet {
   #keep() { const l = this.#now; if (!l) return { n: 0 }; const a = this.#stops()[this.#stop]; return { n: l.n, stop: this.#stop, ...(this.#host.scrollTop > 4 && a ? { y: a.y + (this.#host.scrollTop + this.#host.clientHeight * 0.18) / this.#scale } : {}) }; }
   place(): Place { const l = this.#now, n = l?.n ?? 0, a = this.#stops()[this.#stop]; let o = 0; if (l && a && (this.#stop > 0 || this.#host.scrollTop > 40)) { const top = a.y + this.#host.scrollTop / this.#scale; const i = l.items.findIndex((it, k) => it.str.trim() && ((b) => b && b.x >= a.x - 3 && b.x < a.x + a.w && b.y >= top - 2)(this.#runBox(l.starts[k]))); if (i > 0) o = l.starts[i]; } return { from: { s: n, o }, to: { s: n, o: l ? (l.starts.at(-1) ?? 0) + 1 : 0 }, ...(this.#kind() === "column" && a?.kind && this.#stops().length > 1 ? { label: NAMES[a.kind] } : {}) }; }
   get column() { return this.#stops()[this.#stop]?.kind ?? null; }
-  scrolled() { if (this.#now) this.#events.onPlace(this.place(), "user"); }
+  /** Call it when a scroll came to rest. The one that followed a jump is no reading. */
+  scrolled() { if (!this.#now || Math.abs(this.#host.scrollTop - this.#put) <= 1) return; this.#put = -Infinity; this.#events.onPlace(this.place(), "user"); }
 
   goTo(p: Position, by: "user" | "jump" = "jump") { return this.#show({ n: p.s, o: p.o }, by); }
   async turn(way: 1 | -1) {

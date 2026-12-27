@@ -1,3 +1,4 @@
+import type { Chapter } from "../shared/places.ts";
 import type { BookDetail, BookSummary, Doubt, Hit, Mark, MarkInput, Prefs, Progress } from "../shared/types.ts";
 
 export class ApiError extends Error { readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
@@ -7,18 +8,24 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const body = await r.json().catch(() => null) as (T & { error?: string }) | null; if (!r.ok || !body) throw new ApiError(r.status, body?.error ?? "The reader's server gave no usable answer."); return body;
 }
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-const sections = new Map<string, Promise<string>>();
+const sections = new Map<string, Promise<string>>(), chapters = new Map<string, Promise<Chapter>>();
+const part = (id: string, target: string) => `/api/books/${id}/parts/${target}`;
+/** Kept in memory, so a book that was opened stays readable when the connection drops. */
+function kept<T>(all: Map<string, Promise<T>>, key: string, get: () => Promise<T>): Promise<T> { let p = all.get(key); if (!p) { p = get(); all.set(key, p); p.catch(() => all.delete(key)); } return p; }
 export interface NotebookGroup { book: BookSummary; marks: (Mark & { page: number; chapter: string })[] }
 export interface LibraryHit { book: BookSummary; hits: Hit[]; total: number }
 export const api = {
   books: () => call<{ books: BookSummary[] }>("/api/books").then((r) => r.books),
   book: (id: string) => call<BookDetail>(`/api/books/${id}`),
-  /** Kept in memory, so a book that was opened stays readable when the connection drops. */
-  section(id: string, s: number) { const key = `${id}/${s}`; let p = sections.get(key); if (!p) { p = call<{ html: string }>(`/api/books/${id}/sections/${s}`).then((r) => r.html.replaceAll(/(<img\b[^>]*? src=")(?=[^"/:]+")/g, `$1/api/books/${id}/files/`)); sections.set(key, p); p.catch(() => sections.delete(key)); } return p; },
-  forget(id: string) { for (const k of sections.keys()) if (!k.startsWith(id)) sections.delete(k); },
+  section: (id: string, s: number) => kept(sections, `${id}/${s}`, () => call<{ html: string }>(`/api/books/${id}/sections/${s}`).then((r) => r.html.replaceAll(/(<img\b[^>]*? src=")(?=[^"/:]+")/g, `$1/api/books/${id}/files/`))),
+  /** A chapter of a prepared PDF's Text view. A figure has its room before it is loaded, and is loaded when it comes near. */
+  chapter: (id: string, version: number, n: number) => kept(chapters, `${id}/${version}/${n}`, () => call<Chapter>(`/api/books/${id}/chapters/${n}?v=${version}`).then((c) => ({ ...c, html: c.html.replace(/<img src="([^"]*)" alt="" width="(\d+)" height="(\d+)"\/>/g, (_, target: string, w: string, h: string) => `<img src="${part(id, target)}" alt="Figure" data-part="${target}" loading="lazy" style="aspect-ratio:${w}/${h};width:min(100%,${w}px,calc(var(--ph,90vh)*${(0.94 * +w / +h).toFixed(3)}))"/>`) }))),
+  /** The address of a part of a PDF's page, large enough to look at closely. */
+  part: (id: string, target: string) => `${part(id, target)}?large`,
+  forget(id: string) { for (const all of [sections, chapters]) for (const k of all.keys()) if (!k.startsWith(id)) all.delete(k); },
   update: (id: string, change: Partial<Pick<BookSummary, "title" | "author" | "finished" | "collections">>) => call<BookSummary>(`/api/books/${id}`, json("PATCH", change)),
   remove: (id: string) => call(`/api/books/${id}`, { method: "DELETE" }),
-  /** Asks the server to prepare a PDF for Relay's search. */
+  /** Asks the server to prepare a PDF for the Text view and Relay's search. */
   transcribe: (id: string) => call(`/api/books/${id}/transcript`, { method: "POST" }), doubts: (id: string) => call<{ doubts: Doubt[] }>(`/api/books/${id}/doubts`).then((r) => r.doubts),
   marks: (id: string) => call<{ marks: Mark[] }>(`/api/books/${id}/marks`).then((r) => r.marks),
   search: (id: string, q: string, signal?: AbortSignal) => call<{ hits: Hit[]; total: number }>(`/api/books/${id}/search?q=${encodeURIComponent(q)}`, { signal }),

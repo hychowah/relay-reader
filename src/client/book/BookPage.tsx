@@ -1,17 +1,19 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
-import { api } from "../api.ts";
-import type { BookDetail, Mark } from "../../shared/types.ts";
+import type { Mark } from "../../shared/types.ts";
 import type { DevicePrefs } from "../device.ts";
 import type { Surface, SurfaceEvents } from "../surface.ts";
 import { swipes } from "../gestures.ts";
 import { Flow, type Layout } from "./flow.ts";
 import { bookSelection } from "./selection.ts";
 
-interface Props { ref: Ref<Surface>; book: BookDetail; marks: Mark[]; layout: Layout; turn: DevicePrefs["turn"]; style: React.CSSProperties; lang?: string; convert: ((s: string) => string) | null; /** Changes when the typeface or size does. */ look: string; events: SurfaceEvents }
-export function BookPage({ ref, book, marks, layout, turn, style, lang, convert, look, events }: Props) {
+/** What is read: `count` chapters of safe markup, under one `key`. */
+export interface Source { key: string; count: number; load(s: number): Promise<string> }
+export interface TextLook { layout: Layout; turn: DevicePrefs["turn"]; style: React.CSSProperties; lang?: string; convert: ((s: string) => string) | null; /** Changes when the typeface or size does. */ look: string }
+interface Props extends TextLook { ref: Ref<Surface>; source: Source; marks: Mark[]; events: SurfaceEvents }
+export function BookPage({ ref, source, marks, layout, turn, style, lang, convert, look, events }: Props) {
   const host = useRef<HTMLDivElement>(null), flow = useRef<Flow>(null!), on = useRef(events); on.current = events;
   useLayoutEffect(() => {
-    const el = host.current!; const f = new Flow(el, book.lengths.length, (s) => api.section(book.id, s), { onPlace: (p, by) => on.current.onPlace(p, by) }); flow.current = f;
+    const el = host.current!; const f = new Flow(el, source.count, source.load, { onPlace: (p, by) => on.current.onPlace(p, by) }); flow.current = f;
     // Made before the reader hands out its controls, so the agent never meets a page that is not there.
     const deaf = bookSelection(el, f, (s) => on.current.onSelect(s));
     const click = (ev: MouseEvent) => {
@@ -24,7 +26,7 @@ export function BookPage({ ref, book, marks, layout, turn, style, lang, convert,
     };
     el.addEventListener("click", click); const stop = swipes(el, (way) => { if (!el.classList.contains("scrolling")) void f.turn(f.body.classList.contains("vertical") ? (way === 1 ? -1 : 1) : way); });
     return () => { stop(); el.removeEventListener("click", click); deaf(); f.destroy(); };
-  }, [book.id, book.lengths.length]);
+  }, [source.key, source.count]);
   useImperativeHandle(ref, () => ({
     goTo: (p) => flow.current.goTo(p), show: (s, signal) => flow.current.show(s, signal), unlight: () => flow.current.unlight(), next: () => void flow.current.turn(1), prev: () => void flow.current.turn(-1), clearSelection: () => getSelection()?.removeAllRanges(),
   }), []);

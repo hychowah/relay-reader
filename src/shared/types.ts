@@ -28,7 +28,11 @@ export interface Progress extends Position { device: string; deviceName: string;
 export interface BookDetail extends BookSummary {
   /** Length of each section's text. */
   lengths: number[]; toc: TocItem[]; css: string; vertical: boolean; progress: Progress | null; quote: string;
+  /** For a PDF that is prepared: how to read it as text. */
+  text?: TextView;
 }
+/** `starts` has the page on which each chapter starts. `version` names what the chapters hold: it changes when they do. */
+export interface TextView { version: number; starts: number[]; language: "zh" | "" }
 
 export const COLORS = ["yellow", "blue", "pink", "orange"] as const;
 export type Color = (typeof COLORS)[number];

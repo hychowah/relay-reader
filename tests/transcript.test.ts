@@ -56,10 +56,10 @@ test("each title joins its own table or figure, and a table that goes on keeps i
 
 test("a long table is cut between whole rows, and each part has the title, the head and the notes", async () => {
   const rows = Array.from({ length: 300 }, (_, i) => i % 2 ? `<tr><td>half ${i}</td></tr>` : `<tr><td rowspan="2">size ${i}</td><td>whole ${i}</td></tr>`).join("");
-  const { items, passages } = await transcript([[]], [[0, "TableGroup", [50, 50, 500, 700], `<p>Table 3.1 Sizes</p><table><tr><th>Size</th><th>Part</th></tr>${rows}</table><p>Note: all in mm.</p>`]]);
-  assert.ok(items.length > 2 && passages.length === items.length); for (const { text, label } of items) { assert.equal(label, "Table 3.1"); assert.match(text, /^Table 3\.1 Sizes\n<table><tr><th>Size<th>Part<tr><td rowspan=2>[\s\S]*<td>half \d+<\/table>\nNote: all in mm\.$/); }
+  const book = await transcript([[]], [[0, "TableGroup", [50, 50, 500, 700], `<p>Table 3.1 Sizes</p><table><tr><th>Size</th><th>Part</th></tr>${rows}</table><p>Note: all in mm.</p>`]]);
+  const { items, passages } = book; assert.ok(items.length > 2 && passages.length === items.length); for (const { text, label } of items) { assert.equal(label, "Table 3.1"); assert.match(text, /^Table 3\.1 Sizes\n<table><tr><th>Size<th>Part<tr><td rowspan=2>[\s\S]*<td>half \d+<\/table>\nNote: all in mm\.$/); }
   assert.equal(items.flatMap((i) => i.text.match(/whole \d+/g)!).length, 150, "no row is lost or said twice");
-  const { id } = await store.add(pdf([[{ x: 60, y: 100, text: "Table 3.1 Sizes" }]]), "sizes.pdf"); transcripts.save(id, { items: [...items, { ...items[0], kind: "text", label: null, target: "0:0-15", text: "After the table" }], passages });
+  const { id } = await store.add(pdf([[{ x: 60, y: 100, text: "Table 3.1 Sizes" }]]), "sizes.pdf"); transcripts.save(id, { ...book, items: [...items, { ...items[0], kind: "text", label: null, target: "0:0-15", text: "After the table" }], passages });
   const read: string[] = []; for (let from: string | null = "0:0"; from && read.length < 100;) { const page: { passages: { text: string }[]; next: string | null } = (await relay("book.read", { bookId: id, from, chars: 2000 })).result.data; read.push(...page.passages.map((p) => p.text)); from = page.next; } assert.deepEqual(read, [...items.map((i) => i.text), "After the table"], "reading on passes through the parts and the end of the table"); transcripts.remove(id); await store.remove(id);
 });
 
@@ -87,7 +87,7 @@ test("the agent asks the books, reads on, and gets a place to show for every ite
   assert.equal((await relay("library.ask", { query: "滚刀磨损到多少", limit: 1 })).result.data.passages[0].chapter, "Design > Undercut > 滚刀磨损");
   const read = (await relay("book.read", { bookId: id, from: "2@50,40,350,160" })).result.data; assert.match(read.passages[0].text, /<tr><td>17<td>20/); assert.equal(read.next, null);
   assert.deepEqual((await relay("library.list", {})).result.data.books.map((b: any) => [b.bookId === id, b.prepared]).sort(), [[false, false], [true, true]]); assert.match((await relay("library.ask", { query: "pond", bookId: novel.id })).message!, /This book is not prepared/);
-  transcripts.save("a book that is gone", { items: [{ ...transcripts.text(id, 0, 1).items[0], s: 0, o: 0 }], passages: [{ from: 0, to: 0, titles: "undercut", words: "undercut" }] });
+  transcripts.save("a book that is gone", { chapters: [], contents: [], language: "", items: [{ ...transcripts.text(id, 0, 1).items[0], s: 0, o: 0 }], passages: [{ from: 0, to: 0, titles: "undercut", words: "undercut" }] });
   assert.deepEqual((await relay("library.ask", { query: "undercut", limit: 1 })).result.data.passages.map((p: any) => p.bookId), [id], "a book that is gone takes no place"); transcripts.remove("a book that is gone");
   const gone = await app.request(`/api/books/${encodeURIComponent("../books")}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(gone.status, 404); assert.ok(existsSync(join(dir, "books")), "a name that is no book deletes nothing");
   await app.request(`/api/books/${id}`, { method: "DELETE", headers: { host: "127.0.0.1", origin: "http://127.0.0.1" } }); assert.equal(transcripts.books().size, 0, "a deleted book leaves no transcript");

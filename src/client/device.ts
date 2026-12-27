@@ -6,6 +6,6 @@ export const newId = () => hex(12);
 export const deviceId = recall("device", "") || (() => { const id = hex(8); remember("device", id); return id; })();
 export const deviceName = (() => { const a = navigator.userAgent; const pixel = /Android[^;)]*;\s*([^;)]+?)(?:\sBuild|\))/.exec(a)?.[1]; return pixel && pixel !== "K" ? pixel : /Android/.test(a) ? "phone" : /iPhone/.test(a) ? "iPhone" : /iPad/.test(a) ? "iPad" : /Mac/.test(a) ? "Mac" : /Windows/.test(a) ? "Windows PC" : "computer"; })();
 
-export interface DevicePrefs { size: number; spacing: number; margin: number; flow: "pages" | "scroll"; turn: "slide" | "decode"; vertical: Record<string, boolean>; script: Record<string, "as-is" | "tw" | "cn">; pdfView: "auto" | "page" | "width" | "column"; asPrinted: boolean }
-export const DEVICE_DEFAULTS: DevicePrefs = { size: 2, spacing: 1, margin: 1, flow: "pages", turn: "slide", vertical: {}, script: {}, pdfView: "auto", asPrinted: false };
+export interface DevicePrefs { size: number; spacing: number; margin: number; flow: "pages" | "scroll"; turn: "slide" | "decode"; vertical: Record<string, boolean>; script: Record<string, "as-is" | "tw" | "cn">; /** How a prepared PDF is read. */ pdfAs: "page" | "text"; pdfView: "auto" | "page" | "width" | "column"; asPrinted: boolean }
+export const DEVICE_DEFAULTS: DevicePrefs = { size: 2, spacing: 1, margin: 1, flow: "pages", turn: "slide", vertical: {}, script: {}, pdfAs: "page", pdfView: "auto", asPrinted: false };
 export const SIZES = [15, 17, 19, 22, 27], SPACINGS = [1.4, 1.6, 1.85], MARGINS = [32, 72, 130];

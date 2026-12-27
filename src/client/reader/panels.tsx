@@ -42,20 +42,22 @@ function Editor({ mark, onChange, onDone, onDelete, saved }: { mark: Mark; onCha
 }
 
 const THEMES = [["paper", "Paper"], ["sepia", "Sepia"], ["dusk", "Dusk"], ["black", "Black"]] as const;
-export function Look({ book, chinese, prefs, device, onPrefs, onDevice, onClose }: { book: BookDetail; chinese: boolean; prefs: Prefs; device: DevicePrefs; onPrefs(p: Partial<Prefs>): void; onDevice(p: Partial<DevicePrefs>): void; onClose(): void }) {
+export function Look({ book, asText, chinese, prefs, device, onPrefs, onDevice, onClose }: { book: BookDetail; /** A PDF that is read as text. */ asText: boolean; chinese: boolean; prefs: Prefs; device: DevicePrefs; onPrefs(p: Partial<Prefs>): void; onDevice(p: Partial<DevicePrefs>): void; onClose(): void }) {
   const theme = <Choice legend="Theme" className="themes" value={prefs.theme} onPick={(v) => onPrefs({ theme: v })} options={THEMES.map(([value, label]) => ({ value, label, className: `th-${value}` }))} />;
-  if (book.format === "pdf") return <Panel side="right" title="Page view" onClose={onClose}><div className="set">
+  const as = book.text && <Choice legend="Read as" value={device.pdfAs} onPick={(v) => onDevice({ pdfAs: v })} options={[{ value: "page", label: "Page" }, { value: "text", label: "Text" }]} />;
+  const colour = (legend: string) => <Choice legend={legend} value={device.asPrinted ? "p" : "t"} onPick={(v) => onDevice({ asPrinted: v === "p" })} options={[{ value: "t", label: "Match theme" }, { value: "p", label: "As printed" }]} />;
+  if (book.format === "pdf" && !asText) return <Panel side="right" title="Page view" onClose={onClose}><div className="set">{as}
     <Choice legend="Show" className="views" value={device.pdfView} onPick={(v) => onDevice({ pdfView: v })} options={([["auto", "Automatic", "One column on a phone, full width elsewhere"], ["page", "Whole page", "See the layout at once"], ["width", "Full width", "White margins trimmed"], ["column", "One column", "In reading order, for two-column papers"]] as const).map(([value, a, b]) => ({ value, label: <><b>{a}</b><small>{b}</small></> }))} />
-    <Choice legend="Page colour" value={device.asPrinted ? "p" : "t"} onPick={(v) => onDevice({ asPrinted: v === "p" })} options={[{ value: "t", label: "Match theme" }, { value: "p", label: "As printed" }]} />{theme}<p className="hint">A PDF keeps its own typeface and layout. Pinch, or Ctrl and scroll, to zoom.</p></div></Panel>;
+    {colour("Page colour")}{theme}<p className="hint">A PDF keeps its own typeface and layout. Pinch, or Ctrl and scroll, to zoom.</p></div></Panel>;
   const vertical = device.vertical[book.id] ?? book.vertical;
-  return <Panel side="right" title="Text and theme" onClose={onClose}><div className="set">{theme}
+  return <Panel side="right" title="Text and theme" onClose={onClose}><div className="set">{as}{theme}
     <Choice legend="Size" className="seg sizes" value={device.size} onPick={(v) => onDevice({ size: v })} options={[0, 1, 2, 3, 4].map((v) => ({ value: v, label: <span aria-label={`Size ${v + 1}`}>{chinese ? "文" : "A"}</span>, className: `fs-${v + 1}` }))} />
     {chinese ? <><Choice legend="Typeface" value={prefs.chineseFont} onPick={(v) => onPrefs({ chineseFont: v })} options={[{ value: "song", label: "宋體" }, { value: "hei", label: "黑體" }, { value: "kai", label: "楷體" }]} />
-      <Choice legend="Direction" value={vertical ? "v" : "h"} onPick={(v) => onDevice({ vertical: { ...device.vertical, [book.id]: v === "v" } })} options={[{ value: "h", label: "Across" }, { value: "v", label: "Down 直排" }]} />
+      {!asText && <Choice legend="Direction" value={vertical ? "v" : "h"} onPick={(v) => onDevice({ vertical: { ...device.vertical, [book.id]: v === "v" } })} options={[{ value: "h", label: "Across" }, { value: "v", label: "Down 直排" }]} />}
       <Choice legend="Characters" value={device.script[book.id] ?? "as-is"} onPick={(v) => onDevice({ script: { ...device.script, [book.id]: v } })} options={[{ value: "as-is", label: "As printed" }, { value: "tw", label: "繁體" }, { value: "cn", label: "简体" }]} /></>
       : <Choice legend="Typeface" value={prefs.font} onPick={(v) => onPrefs({ font: v })} options={[{ value: "charter", label: "Charter", className: "ff-charter" }, { value: "palatino", label: "Palatino", className: "ff-palatino" }, { value: "sans", label: "Sans" }]} />}
     <Choice legend="Line spacing" value={device.spacing} onPick={(v) => onDevice({ spacing: v })} options={["Tight", "Normal", "Open"].map((label, value) => ({ value, label }))} />
     <Choice legend="Margins" value={device.margin} onPick={(v) => onDevice({ margin: v })} options={["Narrow", "Normal", "Wide"].map((label, value) => ({ value, label }))} />
     <Choice legend="Movement" value={device.flow} onPick={(v) => onDevice({ flow: v })} options={[{ value: "pages", label: "Turn pages" }, { value: "scroll", label: "Scroll" }]} />
-    {device.flow === "pages" && <Choice legend="Page turn" value={device.turn} onPick={(v) => onDevice({ turn: v })} options={[{ value: "slide", label: "Slide" }, { value: "decode", label: "Decode" }]} />}</div></Panel>;
+    {device.flow === "pages" && <Choice legend="Page turn" value={device.turn} onPick={(v) => onDevice({ turn: v })} options={[{ value: "slide", label: "Slide" }, { value: "decode", label: "Decode" }]} />}{asText && colour("Figures")}</div></Panel>;
 }

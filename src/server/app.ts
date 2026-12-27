@@ -8,8 +8,10 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import { streamSSE } from "hono/streaming";
+import { parseTarget } from "../shared/text.ts";
 import { COLORS, type Area, type Doubt, type MarkInput, type Prefs, type Progress } from "../shared/types.ts";
 import { ImportError } from "./import/index.ts";
+import { openPdf } from "./pdf.ts";
 import { relayRoutes } from "./relay.ts";
 import { StoreError, type Store } from "./store.ts";
 import type { TranscriptQueue } from "./transcript/queue.ts";
@@ -66,7 +68,7 @@ export function createApp({ store, transcripts, queue, clientDir, relayOrigins, 
 
   app.get("/api/books", (c) => c.json({ books: store.list().map((b) => ({ ...b, transcript: queue.state(b.id) ?? undefined })) }));
   app.post("/api/books", bodyLimit({ maxSize: maxBytes, onError: (c) => c.json({ error: `This file is larger than ${Math.round(maxBytes / 1048576)} MB.` }, 413) }), async (c) => { const name = (c.req.query("name") ?? "book").split(/[\\/]/).at(-1)!.slice(0, 200); return c.json(await store.add(new Uint8Array(await c.req.arrayBuffer()), name)); });
-  app.get("/api/books/:id", (c) => c.json(store.book(c.req.param("id"))));
+  app.get("/api/books/:id", (c) => { const book = store.book(c.req.param("id")); return c.json({ ...book, ...transcripts.view(book.id) }); });
   app.patch("/api/books/:id", async (c) => { const b = await body(c); return c.json(store.update(c.req.param("id"), { ...(b.title !== undefined ? { title: text(b.title, "title", 300) } : {}), ...(b.author !== undefined ? { author: text(b.author, "author", 300) } : {}), ...(typeof b.finished === "boolean" ? { finished: b.finished } : {}), ...(Array.isArray(b.collections) ? { collections: b.collections.slice(0, 50).map((x: unknown) => text(x, "collections", 80)) } : {}) })); });
   app.delete("/api/books/:id", async (c) => { const { id } = store.book(c.req.param("id")); await store.remove(id); await queue.remove(id); return c.json({ ok: true }); });
   app.post("/api/books/:id/transcript", (c) => { queue.request(c.req.param("id")); return c.json({ ok: true }); });
@@ -74,6 +76,12 @@ export function createApp({ store, transcripts, queue, clientDir, relayOrigins, 
   // A book's content never changes under its id, so the page may keep it.
   const keep = { "Cache-Control": "private, max-age=31536000, immutable" };
   app.get("/api/books/:id/sections/:s", (c) => c.json({ html: store.section(c.req.param("id"), Number(c.req.param("s"))) }, 200, keep));
+  app.get("/api/books/:id/chapters/:n", (c) => { const { id } = store.book(c.req.param("id")), found = transcripts.chapter(id, Number(c.req.param("n")), Number(c.req.query("v"))); return found ? c.json(found, 200, keep) : c.json({ error: "This book was prepared again. Open it again." }, 404); });
+  // Part of a PDF's page, drawn when it is asked for.
+  app.get("/api/books/:id/parts/:target", async (c) => {
+    const { path, format } = store.original(c.req.param("id")), target = parseTarget(c.req.param("target")); if (format !== "pdf" || !target?.area || target.s >= store.lengths(c.req.param("id")).length) bad("This is no part of a PDF.");
+    const pdf = await openPdf(path); try { const { data } = await (await pdf.page(target.s)).draw({ area: target.area, side: c.req.query("large") !== undefined ? 2000 : 1000, type: "webp" }); return c.body(data as Uint8Array<ArrayBuffer>, 200, { "Content-Type": "image/webp", ...keep }); } finally { await pdf.close(); }
+  });
   const picture = { ...keep, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox" };
   app.get("/api/books/:id/files/:name", (c) => file(c, store.picture(c.req.param("id"), c.req.param("name")), picture));
   app.get("/api/books/:id/cover", (c) => file(c, store.cover(c.req.param("id")), picture));

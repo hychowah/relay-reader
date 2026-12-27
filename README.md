@@ -6,14 +6,17 @@ read on any device; the page, bookmarks, highlights and notes stay in step.
 - **Books:** EPUB, MOBI, AZW3 and TXT, with text size, typeface, spacing, margins, four themes, pages
   or scrolling. A page turn slides, or decodes: the words break into pixels and settle as the next ones. Chinese books can run downwards and change between 繁體 and 简体.
 - **PDFs:** whole page, full width, or one column at a time in reading order. A figure can be boxed,
-  marked and copied.
+  marked and copied. A prepared PDF (below) also has a Text view, for a phone: "Read as" in the View panel, kept for each
+  device. It reads like an ebook, with real formulas, figures to tap for a closer look, and wide tables that scroll sideways.
+  A "?" stands where a number may be misread or a small picture was left out, and shows the printed part. The reading place is the same in both views. Text
+  cannot be highlighted there yet.
 - **Notes:** highlights in four colours with notes, over several pages of a chapter if you like, and a notebook across all
   books that exports to Markdown.
 - **Relay's agent:** ask about what you read. To find words it searches the open book, then the library, then
   the web; it turns to a passage, lights it up and explains it. Your own page is kept, and an explanation
   can be saved as a note. It can also look at a PDF page, for a figure or to check an equation.
-- **Engineering books:** a PDF can be prepared for Relay: the server reads its tables and equations from the pages. Relay
-  then answers a question from the passages that fit it best, with their pages. Numbers that may have been misread are
+- **Engineering books:** a PDF can be prepared: the server reads its text, tables and equations from the pages. That gives it
+  the Text view, and Relay then answers a question from the passages that fit it best, with their pages. Numbers that may have been misread are
   marked, and listed for you to check. From 2 to 7 o'clock at night, its own time, the server prepares
   by itself every PDF that is not prepared yet, except scans. If two fail one after the other, it stops for that night, since
   the fault may be the computer's, and later tries those two once more, after the others. To have a book sooner, or to try
@@ -53,7 +56,7 @@ button says to ask in the chat.
 
 ```sh
 npm run check          # types
-npm test               # import, saving, search, Relay's operations, PDF columns
+npm test               # import, saving, search, Relay's operations, PDF columns, the Text view's places
 npm run test:browser   # the real page in Chromium (Playwright's, already installed)
 ```
 

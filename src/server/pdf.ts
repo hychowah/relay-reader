@@ -15,10 +15,12 @@ export interface Run { o: number; e: number; str: string; area: Area; turn: numb
 export interface Picture { data: Uint8Array; w: number; h: number }
 export interface PdfPage {
   w: number; h: number; text: string; runs: Run[];
+  /** Printed sideways, so a picture of a part is as wide as its box is high. */
+  sideways: boolean;
   /** The page number the PDF gives it, such as "xii" or "270"; null when it gives none. */
   label: string | null;
   /** A picture of the page, or of a part of it. It is always upright: a page printed sideways is turned. Its longest side is at most `side` pixels, and a small part is not blown up. */
-  draw(options: { area?: Area; side: number; type: "png" | "jpeg" }): Promise<Picture>;
+  draw(options: { area?: Area; side: number; type: "png" | "jpeg" | "webp" }): Promise<Picture>;
   /** The box on the page shown by a box on its whole picture, which is given in parts of the picture's width and height, from 0 to 1. */
   fromPicture(box: Area): Area;
 }
@@ -59,12 +61,12 @@ async function read(page: PDFPageProxy, label: string | null): Promise<PdfPage> 
   const letters = [0, 0, 0, 0]; for (const r of runs) letters[r.turn] += r.str.trim().length;
   const most = letters.indexOf(Math.max(...letters)), rotation = (page.rotate + (letters[most] >= SIDEWAYS ? most : 0) * 90) % 360, upright = page.getViewport({ scale: 1, rotation });
   return {
-    w: seen.width, h: seen.height, runs, text: pageText(items), label,
+    w: seen.width, h: seen.height, runs, text: pageText(items), label, sideways: (rotation - page.rotate) % 180 !== 0,
     async draw({ area, side, type }) {
       const part = area ? moved(seen, upright, area) : { x: 0, y: 0, w: upright.width, h: upright.height }, scale = Math.min(MOST_PIXELS_A_POINT, side / Math.max(part.w, part.h));
       const canvas = createCanvas(Math.max(1, Math.round(part.w * scale)), Math.max(1, Math.round(part.h * scale)));
       await page.render({ canvas: canvas as never, viewport: page.getViewport({ scale, rotation, offsetX: -part.x * scale, offsetY: -part.y * scale }) }).promise; page.cleanup();
-      return { data: new Uint8Array(type === "png" ? await canvas.encode("png") : await canvas.encode("jpeg", 90)), w: canvas.width, h: canvas.height };
+      return { data: new Uint8Array(type === "png" ? await canvas.encode("png") : await canvas.encode(type as "jpeg", 90)), w: canvas.width, h: canvas.height };
     },
     fromPicture: (b) => moved(upright, seen, { x: b.x * upright.width, y: b.y * upright.height, w: b.w * upright.width, h: b.h * upright.height }),
   };

@@ -21,17 +21,17 @@ instead (`"12@86,51,213,43"`; `Target` in `types.ts`).
 
 | Path | Holds |
 | --- | --- |
-| `src/shared/` | Types, positions, page numbers, search folding |
+| `src/shared/` | Types, positions, page numbers, search folding; `places.ts` turns places in a PDF into places in its Text view, and back |
 | `src/server/pdf.ts` | pdf.js on the server: a page's text with its boxes, contents, and pictures of pages |
 | `src/server/import/` | One file for each format, and `clean.ts`, the only place that decides which markup is safe |
 | `src/server/store.ts` | SQLite and the book files; the rules for the latest page and for notes changed twice |
-| `src/server/transcript/` | The better text of a prepared PDF. `marker.ts` is the only file that knows the tool that reads the pages; `build.ts` turns its output into items and passages and checks the numbers; `transcripts.ts` keeps and searches them; `queue.ts` chooses the next book, by request or at night, and starts `worker.ts`, a process that makes one book's transcript |
+| `src/server/transcript/` | The better text of a prepared PDF. `marker.ts` is the only file that knows the tool that reads the pages; `build.ts` turns its output into items and passages and checks the numbers; `chapters.ts` makes the chapters of the Text view from the same blocks; `transcripts.ts` keeps and searches them; `queue.ts` chooses the next book, by request or at night, and starts `worker.ts`, a process that makes one book's transcript |
 | `src/server/app.ts` | The page's API, live events and safety headers |
 | `src/server/relay.ts` | What Relay's agent can read, and its instructions |
 | `src/client/surface.ts` | What the reader needs from a page of either kind, and the agent's light |
 | `src/client/gestures.ts` | Swipes, for both kinds of page |
 | `src/client/selecting.ts` | What the user selects with the browser's own selection, and which end moved, for both kinds of page |
-| `src/client/book/` | The book page: layout, turning, highlights, and turning the page under a held selection |
+| `src/client/book/` | The book page: layout, turning, highlights, and turning the page under a held selection. `TextPage.tsx` shows a prepared PDF on it, with `Printed.tsx` for a part of the printed page |
 | `src/client/pdf/` | The PDF page; `columns.ts` finds the reading order |
 | `src/client/reader/` | The reader around a page: bars, panels, selection tools, the way back |
 | `src/client/library/` | Library and notebook |
@@ -71,7 +71,7 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
 
 | Where | Problem | Where it should go |
 | --- | --- | --- |
-| `src/client/reader/Reader.tsx` | "Whose page it is" (`place`, `away`, `moved`, `save`, `follow`) is mixed with highlights, keys and the screen itself | Its own file in `src/client/reader/` |
+| `src/client/reader/Reader.tsx` | "Whose page it is" (`place`, `away`, `moved`, `both`, `save`, `follow`) is mixed with highlights, keys and the screen itself | Its own file in `src/client/reader/` |
 | `Reader.tsx` (`toggleBookmark`), `book/flow.ts` (`#open`) | Both turn a section's markup into text, the rule highlights depend on | One function in `src/client/book/` |
 | `Reader.tsx` (`passage`), `library/Notebook.tsx` | Call the server themselves | `src/client/api.ts` |
 
@@ -81,16 +81,18 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   in both: points from the top left of the page as the user sees it. Only pictures from `src/server/pdf.ts` turn a
   page that is printed sideways; it turns their boxes back.
 - **Two texts of a prepared PDF.** The text the PDF stores owns every place: highlights, search on the page and the page
-  itself use only that one. The transcript is for Relay's agent. It points into the stored text where it can and at a box
+  itself use only that one. The transcript is for Relay's agent and for the Text view. It points into the stored text where it can and at a box
   on the page where it cannot, so it can be made again, or deleted, and nothing the user marked moves.
+- **The Text view is another page of the same book.** Outside `TextPage.tsx` every place is the PDF's own, so the reading place,
+  contents, search and the agent know nothing of chapters. Its figures are cut from the PDF when they are asked for.
 - **A misread number is worse than none.** `build.ts` compares each item's numbers with those the PDF stores in the same box.
   The item keeps what was read, with the difference as its `doubt`. Only Chinese characters are put right, from the stored
   text, where their neighbours leave no doubt: the tool takes rare ones for common ones, and those are often the terms that matter.
 - **What a tool wrote is kept** in `transcripts/<book>/`, 40 pages a file, as it came. Reading a book takes an hour, so work that
-  stopped goes on after the last file, and after a change to
-  `build.ts` a `POST` to `/api/books/<id>/transcript` builds a prepared book again from those files.
+  stopped goes on after the last file. After a change to what a book is built into (`build.ts`, `chapters.ts`, or what
+  they take from `marker.ts`, `pdf.ts` and `clean.ts`), raise `BUILT`: the reader then builds every prepared book again from those files when it starts, one after the other.
 - **Only the user or the night starts the graphics card.** `transcripts/queue.json` holds what the user asked for and what failed.
-  The night's books are worked out from the library each time and never asked for there, so a restart by day starts none of them.
+  The night's books are worked out from the library each time and never asked for there, so a restart by day starts none of them. Building a book again never uses the card.
   Two that fail in a row end the night, since the fault may be the computer's. They are marked `again` there, for one more try after the others.
 - **Whose page it is.** Only turning a page moves the saved place. A page the agent opens never does,
   until "Read from here". A link, search hit or chapter counts once the user reads on from it.
@@ -98,6 +100,8 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   A note changed on two devices keeps both texts.
 - **A page keeps its size once turned.** When a bar over or under it goes, `book/flow.ts` leaves the room empty until the next
   chapter: taller pages would hold other words, and the reader would miss some or stay on the same page.
+- **What is wider than a column scrolls in its own box,** at most a page high, also in ebooks. `book/flow.ts` counts the text in it
+  as standing where the box is; else what the box hides would add pages. A swipe turns the page only when the box is at its end.
 - **A page turn's effect never changes the text.** The page has already turned when it plays: slide moves the whole page, decode
   covers it. Places, highlights and a held selection depend on the text.
 - **Selecting over pages** is the browser's own selection throughout: its drag survives the page turning under it, on a computer
@@ -117,4 +121,4 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
 ## Not built
 
 Look up (English definitions; Chinese with Mandarin and Cantonese), search that finds 繁體 from 简体, opening
-books offline, highlights across two chapters or two PDF pages, bundled Chinese fonts, scanned PDFs without text.
+books offline, highlights across two chapters or two PDF pages, highlights in the Text view, bundled Chinese fonts, scanned PDFs without text.

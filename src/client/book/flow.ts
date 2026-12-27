@@ -13,14 +13,17 @@ export class Flow {
   readonly #host: HTMLElement; readonly #body: HTMLElement; readonly #load: (s: number) => Promise<string>; readonly #count: number; readonly #events: FlowEvents;
   #nodes: Text[] = []; #starts: number[] = []; #length = 0; #section = -1; #anchor = 0; #pages = 1; #page = 0; #columns = 1; #marks: MarkLike[] = []; #lamp: { span: Span; element: HTMLElement } | null = null;
   #layout: Layout = { scroll: false, vertical: false, gap: 72 }; #turning: Animation | null = null; #style: DevicePrefs["turn"] = "slide"; #observer: ResizeObserver; #ticket = 0; #scrollTimer = 0; #quiet = false; #kept: { height: number; window: string } | null = null; #gap = 72; #laid = ""; #convert: ((s: string) => string) | null = null;
+  /** Tables and formulas that stand in no other one, and the boxes in which those wider than a column scroll, in the order of the text. */
+  #wide: Element[] = []; #pans: HTMLElement[] = [];
 
   constructor(host: HTMLElement, count: number, load: (s: number) => Promise<string>, events: FlowEvents) {
     this.#host = host; this.#count = count; this.#load = load; this.#events = events;
     this.#body = document.createElement("div"); this.#body.className = "bk"; host.replaceChildren(this.#body);
     this.#observer = new ResizeObserver(() => this.#keepUp()); this.#observer.observe(host, { box: "border-box" });
-    host.addEventListener("scroll", this.#onScroll, { passive: true });
+    host.addEventListener("scroll", this.#onScroll, { passive: true }); this.#body.addEventListener("scroll", this.#onPan, { passive: true, capture: true });
+    document.fonts.addEventListener("loadingdone", this.#onFont);
   }
-  destroy() { this.#observer.disconnect(); this.#host.removeEventListener("scroll", this.#onScroll); clearTimeout(this.#scrollTimer); this.#ticket++; for (const n of NAMES) CSS.highlights?.delete(`hl-${n}`); CSS.highlights?.delete("hl-note"); this.#body.remove(); }
+  destroy() { document.fonts.removeEventListener("loadingdone", this.#onFont); this.#observer.disconnect(); this.#host.removeEventListener("scroll", this.#onScroll); clearTimeout(this.#scrollTimer); this.#ticket++; for (const n of NAMES) CSS.highlights?.delete(`hl-${n}`); CSS.highlights?.delete("hl-note"); this.#body.remove(); }
   get section() { return this.#section; }
   get body() { return this.#body; }
   get atStart() { return this.#section === 0 && (this.#layout.scroll ? this.#pos() < 2 : this.#page === 0); }
@@ -42,7 +45,8 @@ export class Flow {
     this.unlight(); this.#kept = null; this.#fit(); this.#body.replaceChildren(...[...doc.documentElement.childNodes].map((n) => document.importNode(n, true))); this.#section = s;
     this.#nodes = []; this.#starts = []; this.#length = 0; const w = document.createTreeWalker(this.#body, NodeFilter.SHOW_TEXT);
     while (w.nextNode()) { const n = w.currentNode as Text; this.#nodes.push(n); this.#starts.push(this.#length); this.#length += n.length; if (this.#convert) n.data = this.#same(n.data); }
-    for (const img of this.#body.querySelectorAll("img")) img.addEventListener("load", () => this.relayout(), { once: true });
+    this.#pans = []; this.#wide = [...this.#body.querySelectorAll("table, math")].filter((e) => !e.parentElement!.closest("table, math"));
+    for (const img of this.#body.querySelectorAll("img")) if (!img.style.aspectRatio) img.addEventListener("load", () => this.relayout(), { once: true });
     return true;
   }
   #same(s: string) { const c = this.#convert!(s); return c.length === s.length ? c : [...s].map((x) => { const y = this.#convert!(x); return y.length === x.length ? y : x; }).join(""); }
@@ -69,6 +73,8 @@ export class Flow {
   #extent() { return this.#along() ? this.#host.scrollHeight : this.#host.scrollWidth; }
   #step() { return this.#span() + this.#gap; }
   #size() { return `${this.#host.clientWidth}x${this.#host.clientHeight}+${this.#gap}`; }
+  /** A typeface, such as the one for formulas, comes when the first words need it, and is wider or narrower than what stood in for it. */
+  #onFont = () => this.relayout();
   /** Lays the text out again if the room for it has changed. */
   #keepUp() { this.#fit(); if (this.#size() !== this.#laid) this.relayout(); }
   /** How a page turn looks. A change plays once on the page shown, so the user sees what they picked. */
@@ -90,9 +96,29 @@ export class Flow {
     const width = this.#columns === 2 ? (W - gap) / 2 : vertical ? H : W;
     // Set, because the room may be a fraction wider or narrower than the whole pixels the turns count in, and the text would drift a little more each page.
     b.style.cssText = scroll ? "" : `width:${W}px;height:${H}px;column-width:${Math.floor(width * 100) / 100}px;column-gap:${gap}px;column-fill:auto;--pw:${this.#columns === 2 ? width : W}px;--ph:${H}px`;
-    if (this.#section < 0) return;
+    if (this.#section < 0) return; this.#fold(width);
     this.#lamp?.element.remove(); // It is still where the old layout had it, and would count as pages; relighting draws it anew.
     this.#measure(); this.#settle(this.#anchor); this.#relight(); this.#events.onPlace(this.place(), "layout");
+  }
+  /** Gives each table or formula that reaches out of its column a box of its own, in which it scrolls, at most a page high. The text in it takes the box's place on the page. */
+  #fold(width: number) {
+    for (const p of this.#pans) p.classList.remove("on"); this.#pans = []; let wrapped = false; if (this.#layout.vertical) return;
+    const start = this.#body.getBoundingClientRect().left, step = width + this.#gap, beyond = (r?: DOMRect) => !!r && (this.#layout.scroll ? r.left - start : (r.left - start + 1) % step - 1) + r.width > width + 1;
+    for (const e of this.#wide.filter((e) => beyond(e.getClientRects()[0]))) {
+      let p = e.parentElement!; if (!p.classList.contains("pan")) { p = document.createElement("span"); p.className = "pan"; e.replaceWith(p); p.append(e); wrapped = true; }
+      this.#pans.push(p);
+    }
+    for (const p of this.#pans) p.classList.add("on"); if (wrapped) this.#draw(); // Moving text takes its highlights off it.
+  }
+  #onPan = () => this.#relight();
+  #panOf(node: Node) { return this.#pans.length ? node.parentElement!.closest<HTMLElement>(".pan.on") : null; }
+  /** The boxes of some text as they are seen. */
+  #rects(o: number, e: number): DOMRect[] {
+    const range = this.range(o, e); if (!range) return []; if (!this.#pans.some((p) => range.intersectsNode(p))) return [...range.getClientRects()];
+    return this.#nodes.flatMap((n, i) => {
+      const from = Math.max(o, this.#starts[i]), to = Math.min(e, this.#starts[i] + n.length); if (from >= to) return []; const own = [...this.range(from, to)!.getClientRects()], b = this.#panOf(n)?.getBoundingClientRect(); if (!b) return own;
+      return own.flatMap((r) => { const x = Math.max(r.left, b.left), y = Math.max(r.top, b.top), w = Math.min(r.right, b.right) - x, h = Math.min(r.bottom, b.bottom) - y; return w > 0 && h > 0 ? [new DOMRect(x, y, w, h)] : []; });
+    });
   }
   /** Counts the pages. Of a last spread with text only on the left, the empty right side is no content to scroll to, so
    *  `--end` tells the styles where that spread ends. */
@@ -100,11 +126,12 @@ export class Flow {
     this.#pages = this.#layout.scroll ? 1 : Math.max(1, Math.round((this.#extentOfText() + this.#gap) / this.#step()));
     this.#host.style.setProperty("--end", this.#columns === 2 ? `${this.#pages * this.#step() - this.#gap}px` : "");
   }
-  #extentOfText() { const down = this.#along(); const b = this.#body.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(this.#body); const c = r.getBoundingClientRect(); const far = down ? c.bottom - b.top : c.right - b.left; return Math.max(this.#span(), Math.ceil((far - 1) / this.#step()) * this.#step() - this.#gap); }
+  #extentOfText() { const down = this.#along(); const b = this.#body.getBoundingClientRect(), r = document.createRange(), boxes: DOMRect[] = []; r.setStart(this.#body, 0); for (const p of this.#pans) { r.setEndBefore(p); boxes.push(r.getBoundingClientRect(), p.getBoundingClientRect()); r.setStartAfter(p); } r.setEnd(this.#body, this.#body.childNodes.length); boxes.push(r.getBoundingClientRect());
+    const far = Math.max(...boxes.filter((c) => c.width || c.height).map((c) => down ? c.bottom - b.top : c.right - b.left)); return Math.max(this.#span(), Math.ceil((far - 1) / this.#step()) * this.#step() - this.#gap); }
   /** The box of a character. One without a box, such as the break between two paragraphs, takes the next that has one, or
    *  at the chapter's end the last: places are searched for, so they must follow the order of the text. */
   #boxOf(o: number): DOMRect | undefined {
-    const boxes = (from: number, to: number) => from < to ? [...this.range(from, to)!.getClientRects()].filter((x) => x.width + x.height > 0) : [];
+    const boxes = (from: number, to: number) => { if (from >= to) return []; const own = [...this.range(from, to)!.getClientRects()].filter((x) => x.width + x.height > 0), p = this.#panOf(this.#point(from)![0])?.getBoundingClientRect(); return p ? own.map((x) => new DOMRect(p.left, Math.max(p.top, Math.min(p.bottom, x.top)), 1, 1)) : own; };
     const own = boxes(o, Math.min(this.#length, o + 1))[0]; if (own || !this.#nodes.length) return own; const at = this.#nodes.indexOf(this.#point(o)![0]), end = (i: number) => this.#starts[i] + this.#nodes[i].length;
     for (let i = at; i < this.#nodes.length; i++) { const next = boxes(Math.max(o, this.#starts[i]), end(i))[0]; if (next) return next; }
     for (let i = at; i >= 0; i--) { const last = boxes(this.#starts[i], Math.min(o, end(i))).at(-1); if (last) return last; }
@@ -136,6 +163,7 @@ export class Flow {
     this.#relight(); this.#events.onPlace(this.place(), by);
   }
   async turn(way: 1 | -1) {
+    if (this.#section < 0) return; // Nothing is open yet: a turn from there would count as reading the book's first page.
     this.unlight(); this.#keepUp(); // A quick second turn comes before the browser tells that a bar went.
     if (this.#layout.scroll) {
       const pos = this.#pos(), end = this.#extent() - this.#span();
@@ -176,15 +204,16 @@ export class Flow {
     const set = (name: string, list: MarkLike[]) => { const rs = list.flatMap((m) => this.range(m.o, m.e) ?? []); if (rs.length) CSS.highlights.set(name, new Highlight(...rs)); else CSS.highlights.delete(name); };
     for (const n of NAMES) set(`hl-${n}`, here.filter((m) => m.color === n)); set("hl-note", here.filter((m) => m.note));
   }
-  markAt(x: number, y: number): string | null { for (const m of this.#marks) if (m.kind === "highlight" && m.s === this.#section) for (const r of this.range(m.o, m.e)?.getClientRects() ?? []) if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) return m.id; return null; }
+  markAt(x: number, y: number): string | null { for (const m of this.#marks) if (m.kind === "highlight" && m.s === this.#section) for (const r of this.#rects(m.o, m.e)) if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) return m.id; return null; }
 
   async show(span: Span, signal?: AbortSignal): Promise<HTMLElement> {
     this.unlight(); await this.goTo(span); signal?.throwIfAborted(); if (this.#section !== span.s || span.o >= this.#length) throw new Error("That passage is not in this book.");
+    const pan = this.#panOf(this.#point(span.o)![0]), at = pan && this.range(span.o, span.o + 1)!.getBoundingClientRect(), box = pan?.getBoundingClientRect(); if (pan && at && box) { if (at.left < box.left || at.right > box.right) pan.scrollLeft += at.left - box.left - box.width / 4; if (at.top < box.top || at.bottom > box.bottom) pan.scrollTop += at.top - box.top - box.height / 4; }
     if (!calm()) await new Promise((ok) => setTimeout(ok, 140)); signal?.throwIfAborted();
     const { element, done } = this.#lightUp(span); this.#lamp = { span, element }; await done; await frames(); signal?.throwIfAborted(); return element;
   }
   #lightUp(span: Span) {
-    const b = this.#body.getBoundingClientRect(), h = this.#host.getBoundingClientRect(), all = lineBoxes(this.range(span.o, Math.min(span.e, this.#length))!.getClientRects(), this.#layout.vertical);
+    const b = this.#body.getBoundingClientRect(), h = this.#host.getBoundingClientRect(), all = lineBoxes(this.#rects(span.o, Math.min(span.e, this.#length)), this.#layout.vertical);
     const seen = all.filter((r) => r.left < h.right && r.left + r.width > h.left && r.top < h.bottom && r.top + r.height > h.top);
     const boxes = (seen.length ? seen : all).map((r) => ({ ...r, left: r.left - b.left, top: r.top - b.top })); if (this.#layout.vertical) return light(this.#body, boxes, true);
     const W = this.#host.clientWidth, w = this.#columns === 2 ? (W - this.#gap) / 2 : W, step = w + this.#gap, at = this.#layout.scroll ? [0] : boxes.map((r) => Math.floor((r.left + 1) / step)), first = Math.min(...at);

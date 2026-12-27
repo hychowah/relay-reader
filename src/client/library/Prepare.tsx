@@ -1,4 +1,4 @@
-// Preparing a PDF for Relay's search: asking for it, how far it is, and the numbers that need a look.
+// Preparing a PDF for the Text view and Relay's search: asking for it, how far it is, and the numbers that need a look.
 import { useEffect, useState } from "react";
 import { parseTarget } from "../../shared/text.ts";
 import type { BookSummary, Doubt, Target } from "../../shared/types.ts";
@@ -15,7 +15,7 @@ export function PrepareLine({ book: { transcript: t, pages } }: { book: BookSumm
 export const prepareAction = ({ transcript: t }: BookSummary) => t?.state === "none" || t?.state === "failed" ? "Prepare for Relay…" : t?.state === "ready" && t.doubts ? `Numbers to check (${t.doubts})` : null;
 
 export function Prepare({ book, onClose, onStart }: { book: BookSummary; onClose(): void; onStart(): void }) {
-  return <Dialog title={`Prepare “${book.title}” for Relay?`} onClose={onClose}>{book.transcript?.reason && <p className="notice">{book.transcript.reason}</p>}<p>Your server reads every page, with its tables and equations, so that Relay can answer questions from this book. A long book takes an hour or more, and the server's graphics card is busy meanwhile. You can go on reading.</p>{book.transcript?.state === "none" && <p>If you wait, the server does this by itself at night, unless the PDF is a scan.</p>}<div className="ends"><button type="button" className="btn" onClick={onClose}>Not now</button><button type="button" className="btn solid" data-first onClick={onStart}>Prepare</button></div></Dialog>;
+  return <Dialog title={`Prepare “${book.title}” for Relay?`} onClose={onClose}>{book.transcript?.reason && <p className="notice">{book.transcript.reason}</p>}<p>Your server reads every page, with its tables and equations, so that you can read this book as text on a phone and Relay can answer questions from it. A long book takes an hour or more, and the server's graphics card is busy meanwhile. You can go on reading.</p>{book.transcript?.state === "none" && <p>If you wait, the server does this by itself at night, unless the PDF is a scan.</p>}<div className="ends"><button type="button" className="btn" onClick={onClose}>Not now</button><button type="button" className="btn solid" data-first onClick={onStart}>Prepare</button></div></Dialog>;
 }
 /** The places whose numbers may have been misread. Each opens on its page. */
 export function Doubts({ book, onClose, onOpen }: { book: BookSummary; onClose(): void; onOpen(at: Target): void }) {

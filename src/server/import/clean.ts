@@ -6,6 +6,8 @@ import postcss from "postcss";
 const BLOCK = new Set("address article aside blockquote center dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section table tbody td tfoot th thead tr ul caption".split(" "));
 const INLINE = new Set("a abbr b bdi bdo big br cite code del dfn em i img ins kbd mark q rp rt ruby s samp small span strong sub sup tt u var wbr font".split(" "));
 const MATH = new Set("math mi mo mn ms mtext mspace mrow mfrac msqrt mroot mstyle mpadded mphantom msub msup msubsup munder mover munderover mmultiscripts mprescripts mtable mtr mtd menclose semantics".split(" "));
+/** What formulas need to look right; meaningless on other elements. */
+const MATH_KEEP = "display displaystyle scriptlevel mathvariant stretchy symmetric fence separator form largeop movablelimits accent accentunder lspace rspace minsize maxsize width height depth voffset linethickness columnalign rowalign columnspacing rowspacing columnlines rowlines columnspan rowspan".split(" ");
 const DROP = new Set("script style head title iframe object embed form input button select textarea video audio source template noscript link meta base annotation annotation-xml".split(" "));
 const VOID = new Set(["br", "hr", "img", "wbr"]);
 const RENAME: Record<string, string> = { center: "div", tt: "code", font: "span", main: "div", nav: "div", header: "div", footer: "div" };
@@ -58,6 +60,7 @@ export function cleanHtml(source: string, options: CleanOptions): Clean {
     const cls = [get("class") ?? "", tag === "center" || get("align") === "center" ? "al-center" : get("align") === "right" ? "al-right" : ""].join(" ").trim();
     if (cls) attrs.push(`class="${attr(legal(cls))}"`);
     for (const k of KEEP) { const v = get(k); if (v !== undefined) attrs.push(`${k}="${attr(legal(v))}"`); }
+    if (MATH.has(tag)) for (const k of MATH_KEEP) { const v = get(k); if (v !== undefined && /^[\w.%+ -]*$/.test(v)) attrs.push(`${k}="${attr(v)}"`); }
     if (get("xml:lang") && !get("lang")) attrs.push(`lang="${attr(get("xml:lang")!)}"`);
     const style = cleanDeclarations(get("style") ?? ""); if (style) attrs.push(`style="${attr(style)}"`);
     const href = tag === "a" ? get("href") : undefined;
