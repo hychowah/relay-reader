@@ -102,7 +102,7 @@ export class Sheet {
   /** Call it when a scroll came to rest. The one that followed a jump is no reading. */
   scrolled() { if (!this.#now || Math.abs(this.#host.scrollTop - this.#put) <= 1) return; this.#put = -Infinity; this.#events.onPlace(this.place(), "user"); }
 
-  goTo(p: Position, by: "user" | "jump" = "jump") { return this.#show({ n: p.s, o: p.o }, by); }
+  goTo(p: Position | Target, by: "user" | "jump" = "jump") { return this.#show({ n: p.s, o: p.o, area: "area" in p ? p.area : null }, by); }
   async turn(way: 1 | -1) {
     this.unlight(); const h = this.#host, end = h.scrollHeight - h.clientHeight;
     if (this.#kind() !== "page" && (way > 0 ? h.scrollTop < end - 4 : h.scrollTop > 4)) { h.scrollTo({ top: h.scrollTop + way * (h.clientHeight - 48), behavior: calm() ? "auto" : "smooth" }); return; }

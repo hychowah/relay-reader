@@ -50,15 +50,15 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
   }, [book.id, asText]);
   // Page or Text: the other view opens at the same place, or at what the user wants to see there.
   const shows = useRef(asText), then = useRef<Target | null>(null);
-  /** The place both views were opened at, until the user goes on from it. Each view starts its screen a little before it, so it would move back with every change of view. */
-  const both = useRef<Position | null>(null);
-  useEffect(() => { if (shows.current === asText) return; shows.current = asText; const t = then.current, at = both.current ?? now.current.place.from; then.current = null; setBoxing(false); select(null); void move(t ?? at, t ?? undefined); both.current = t ? null : at; }, [asText]);
+  /** Where the user stands: what a jump asked for, or where a turned page starts. A screen often starts before the first, so another view opens here and not where the screen starts. */
+  const stands = useRef<Position | Target>(book.progress ?? { s: 0, o: 0 });
+  useEffect(() => { if (shows.current === asText) return; shows.current = asText; const t = then.current; then.current = null; setBoxing(false); select(null); void move(t ?? stands.current, t ?? undefined); }, [asText]);
   useServerEvents(useCallback((e: ServerEvent) => {
     if (e.type === "library" || (e.type === "marks" && e.bookId === book.id)) load();
     if (e.type === "progress" && e.bookId === book.id && e.progress.device !== deviceId) follow(e.progress);
   }, [book.id, load]));
   const follow = (p: Progress) => {
-    const at = now.current.away?.home ?? now.current.place.from; if (pager.pageOf(p) === pager.pageOf(at)) return;
+    const at = now.current.away?.home ?? stands.current; if (pager.pageOf(p) === pager.pageOf(at)) return;
     // Someone looking at this screen is not moved under their eyes; a screen nobody looks at follows along.
     if (document.hidden && !now.current.away) { if (page.current) void move(p); setMoved({ text: `Moved to page ${pager.pageOf(p)}, read on ${p.deviceName}.`, back: at }); } else setMoved({ text: `You read to page ${pager.pageOf(p)} on ${p.deviceName}.`, back: null, go: p });
   };
@@ -67,12 +67,12 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
 
   const onPlace = (p: Place, by: "user" | "jump" | "layout") => {
     const last = now.current.place.from; if (by === "user" && (last.s !== p.from.s || last.o !== p.from.o)) record("page.turn");
-    now.current.place = p; setPlace(p); if (by !== "user") return; both.current = null; const a = now.current.away;
+    now.current.place = p; setPlace(p); if (by !== "user") return; stands.current = p.from; const a = now.current.away;
     if (a?.by === "agent") return; if (a) setAway(null); setMoved(null); save(p.from);
   };
   /** Any move but turning a page or the agent's: to a place, or to words that are then lit. */
-  const move = (p: Position, found?: Target) => tracked("page.jump", async () => { both.current = null; if (found) await page.current!.show(found); else await page.current!.goTo(p); });
-  const jump = async (p: Position, found?: Target) => { await started.current.promise; const home = now.current.away?.home ?? now.current.place.from; if (matchMedia("(max-width: 640px)").matches) setPanel(null); setMoved(null); page.current!.unlight(); await move(p, found); if (pager.pageOf(home) !== pager.pageOf(now.current.place.from) || home.s !== now.current.place.from.s) setAway({ by: "you", home, explanation: "", target: null }); };
+  const move = (p: Position, found?: Target) => tracked("page.jump", async () => { stands.current = found ?? p; if (found) await page.current!.show(found); else await page.current!.goTo(p); });
+  const jump = async (p: Position, found?: Target) => { await started.current.promise; const { away: a, place: { from } } = now.current, home = a?.home ?? stands.current, was = a?.home ?? from; if (matchMedia("(max-width: 640px)").matches) setPanel(null); setMoved(null); page.current!.unlight(); await move(p, found); if (pager.pageOf(was) !== pager.pageOf(now.current.place.from) || was.s !== now.current.place.from.s) setAway({ by: "you", home, explanation: "", target: null }); };
   const goBack = async () => { const home = now.current.away?.home; setAway(null); page.current!.unlight(); if (home) await move(home); };
   const stay = () => { setAway(null); save(now.current.place.from); page.current!.unlight(); };
 
@@ -81,7 +81,7 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
   const make = (over: Partial<Mark> & Span): Mark => ({ id: newId(), bookId: book.id, kind: "highlight", color: "yellow", quote: "", note: "", noteRev: 0, area: null, createdAt: Date.now(), updatedAt: Date.now(), ...over });
   const select = (s: Selected | null) => { now.current.selected = s; setSelected(s); onChanged(); }, unselect = () => { page.current!.clearSelection(); select(null); };
   const highlight = (color: Color, note = false) => { const s = now.current.selected; if (!s) return; const m = make({ ...s.span, color, quote: s.quote.slice(0, 20000), area: s.area }); put(m); unselect(); if (note) { setPanel("notes"); setEditing(m.id); } };
-  const bookmark = marks.find((m) => m.kind === "bookmark" && (m.s === place.from.s ? m.o >= place.from.o && (place.to.s > m.s || m.o <= Math.max(place.from.o, place.to.o - (pdf ? 0 : 1))) : m.s > place.from.s && (m.s < place.to.s || (m.s === place.to.s && m.o < place.to.o))));
+  const bookmark = marks.find((m) => m.kind === "bookmark" && (m.s === place.from.s ? m.o >= place.from.o && (place.to.s > m.s || m.o <= Math.max(place.from.o, place.to.o - (pdf && !asText ? 0 : 1))) : m.s > place.from.s && (m.s < place.to.s || (m.s === place.to.s && m.o < place.to.o))));
   const toggleBookmark = async () => { if (bookmark) return drop(bookmark); const quote = pdf ? "" : (await api.section(book.id, place.from.s).catch(() => "")); const text = quote ? new DOMParser().parseFromString(`<div xmlns="http://www.w3.org/1999/xhtml">${quote}</div>`, "application/xhtml+xml").documentElement.textContent!.slice(place.from.o, place.from.o + 90).replace(/\s+/g, " ").trim() : ""; put(make({ ...place.from, e: place.from.o, kind: "bookmark", quote: text })); };
   const askAbout = () => { if (canAsk()) ask(); else say("Your selection is shared with Relay. Ask about it in the chat."); };
 
@@ -89,8 +89,8 @@ export function Reader({ ref, book, PdfPage, prefs, device, onPrefs, onDevice, o
     jump: (p) => jump(p, "e" in p && (p.area || p.e > p.o) ? p : undefined),
     show: (targets, explanation, signal) => tracked("passage.show", async () => {
       await started.current.promise; signal.throwIfAborted();
-      setPanel((p) => matchMedia("(max-width: 640px)").matches ? null : p); unselect(); setMoved(null); const home = now.current.away?.home ?? now.current.place.from;
-      if (!targets.length) return; const target = targets[0]; both.current = null; setAway({ by: "agent", home, explanation, target }); await page.current!.show(target, signal);
+      setPanel((p) => matchMedia("(max-width: 640px)").matches ? null : p); unselect(); setMoved(null); const home = now.current.away?.home ?? stands.current;
+      if (!targets.length) return; const target = targets[0]; stands.current = target; setAway({ by: "agent", home, explanation, target }); await page.current!.show(target, signal);
     }, signal),
     context() { const { place: p, selected: s, away: a } = now.current; return { bookId: book.id, title: book.title, author: book.author, format: book.format, page: pager.pageOf(p.from), pages: pager.pages, chapter: chapterAt(book.toc, p.from)?.title ?? "", onScreen: targetId({ ...p.from, e: Math.max(p.from.o + 1, p.to.s === p.from.s ? p.to.o : book.lengths[p.from.s]) }), ...(a ? { readingPage: pager.pageOf(a.home) } : {}), ...(s ? { selectionTarget: targetId({ ...s.span, area: s.area }) } : {}) }; },
     selection: () => now.current.selected?.quote || undefined, target: () => { const l = root.current?.querySelector(".lamp"); return l?.querySelector(".lane") ?? l ?? root.current; },

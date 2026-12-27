@@ -16,7 +16,7 @@ export interface SurfaceEvents {
   onTap(): void;
 }
 export interface Surface {
-  goTo(to: Position, options?: { quiet?: boolean }): Promise<void>;
+  goTo(to: Position | Target, options?: { quiet?: boolean }): Promise<void>;
   /** Turns to a passage, or to a part of a PDF page, and lights it up. Resolves when the movement has settled. */
   show(target: Target, signal?: AbortSignal): Promise<HTMLElement>;
   unlight(): void;

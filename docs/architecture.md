@@ -71,7 +71,7 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
 
 | Where | Problem | Where it should go |
 | --- | --- | --- |
-| `src/client/reader/Reader.tsx` | "Whose page it is" (`place`, `away`, `moved`, `both`, `save`, `follow`) is mixed with highlights, keys and the screen itself | Its own file in `src/client/reader/` |
+| `src/client/reader/Reader.tsx` | "Whose page it is" (`place`, `away`, `moved`, `stands`, `save`, `follow`) is mixed with highlights, keys and the screen itself | Its own file in `src/client/reader/` |
 | `Reader.tsx` (`toggleBookmark`), `book/flow.ts` (`#open`) | Both turn a section's markup into text, the rule highlights depend on | One function in `src/client/book/` |
 | `Reader.tsx` (`passage`), `library/Notebook.tsx` | Call the server themselves | `src/client/api.ts` |
 
@@ -85,6 +85,8 @@ user's decision. A note about a file over 800 lines is a reason to look at it, n
   on the page where it cannot, so it can be made again, or deleted, and nothing the user marked moves.
 - **The Text view is another page of the same book.** Outside `TextPage.tsx` every place is the PDF's own, so the reading place,
   contents, search and the agent know nothing of chapters. Its figures are cut from the PDF when they are asked for.
+  An open prepared book shows the contents of its transcript, whose entries lead to the headings themselves; the notebook and
+  `book.contents` use the PDF's own.
 - **A misread number is worse than none.** `build.ts` compares each item's numbers with those the PDF stores in the same box.
   The item keeps what was read, with the difference as its `doubt`. Only Chinese characters are put right, from the stored
   text, where their neighbours leave no doubt: the tool takes rare ones for common ones, and those are often the terms that matter.

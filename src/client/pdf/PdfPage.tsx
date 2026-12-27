@@ -33,7 +33,7 @@ export function PdfPage({ ref, book, marks, view, asPrinted, boxing, onBoxed, ev
     return () => { alive = false; stop(); deaf(); clearTimeout(moved); el.removeEventListener("pointerdown", press); el.removeEventListener("click", click); el.removeEventListener("scroll", scroll); el.removeEventListener("wheel", wheel); el.removeEventListener("touchstart", t0); el.removeEventListener("touchmove", t1); s.destroy(); };
   }, [book.id]);
   useImperativeHandle(ref, () => ({
-    goTo: async (p: Position) => { await ready.current; await sheet.current.goTo(p); }, show: async (span, signal) => { await ready.current; return sheet.current.show(span, signal); }, unlight: () => sheet.current.unlight(), next: () => void sheet.current.turn(1), prev: () => void sheet.current.turn(-1), clearSelection: () => getSelection()?.removeAllRanges(),
+    goTo: async (p) => { await ready.current; await sheet.current.goTo(p); }, show: async (span, signal) => { await ready.current; return sheet.current.show(span, signal); }, unlight: () => sheet.current.unlight(), next: () => void sheet.current.turn(1), prev: () => void sheet.current.turn(-1), clearSelection: () => getSelection()?.removeAllRanges(),
     copyImage: async (area) => { const blob = await sheet.current.image(area); try { await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); return "copied"; } catch { window.open(URL.createObjectURL(blob), "_blank"); return "opened"; } }, // Without HTTPS a page may not copy pictures.
   }), []);
   useLayoutEffect(() => { sheet.current.setMarks(marks); }, [marks, book.id]);

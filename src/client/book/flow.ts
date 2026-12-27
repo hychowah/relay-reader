@@ -46,7 +46,7 @@ export class Flow {
     this.#nodes = []; this.#starts = []; this.#length = 0; const w = document.createTreeWalker(this.#body, NodeFilter.SHOW_TEXT);
     while (w.nextNode()) { const n = w.currentNode as Text; this.#nodes.push(n); this.#starts.push(this.#length); this.#length += n.length; if (this.#convert) n.data = this.#same(n.data); }
     this.#pans = []; this.#wide = [...this.#body.querySelectorAll("table, math")].filter((e) => !e.parentElement!.closest("table, math"));
-    for (const img of this.#body.querySelectorAll("img")) if (!img.style.aspectRatio) img.addEventListener("load", () => this.relayout(), { once: true });
+    for (const img of this.#body.querySelectorAll("img")) if (!img.style.aspectRatio) img.addEventListener("load", () => this.relayout(!!img.closest("table")), { once: true });
     return true;
   }
   #same(s: string) { const c = this.#convert!(s); return c.length === s.length ? c : [...s].map((x) => { const y = this.#convert!(x); return y.length === x.length ? y : x; }).join(""); }
@@ -88,30 +88,30 @@ export class Flow {
     const h = this.#host, k = this.#kept, spare = k && !this.#layout.scroll && k.window === `${innerWidth}x${innerHeight}` ? h.offsetHeight - k.height : 0;
     h.style.borderBottom = spare > 0 ? `${spare}px solid transparent` : ""; this.#gap = this.#layout.gap + (this.#layout.vertical ? Math.max(0, spare) : 0);
   }
-  /** Lays the text out for the size there is, and notes it in `#laid`: a bar that comes or goes is a change from that. */
-  relayout() {
-    const h = this.#host, b = this.#body, { scroll, vertical } = this.#layout, gap = this.#gap, W = h.clientWidth, H = h.clientHeight; if (!W || !H) return; if (this.#size() !== this.#laid) this.#turning?.cancel(); this.#laid = this.#size();
+  /** Lays the text out for the size there is, and notes it in `#laid`: a bar that comes or goes is a change from that. Without `fold` no table or formula has changed its width. */
+  relayout(fold = true) {
+    const h = this.#host, b = this.#body, { scroll, vertical } = this.#layout, gap = this.#gap, W = h.clientWidth, H = h.clientHeight; if (!W || !H) return; if (this.#size() !== this.#laid) { this.#turning?.cancel(); fold = true; } this.#laid = this.#size();
     h.classList.toggle("scrolling", scroll); b.classList.toggle("vertical", vertical);
     this.#columns = !scroll && !vertical && W >= 820 ? 2 : 1;
     const width = this.#columns === 2 ? (W - gap) / 2 : vertical ? H : W;
     // Set, because the room may be a fraction wider or narrower than the whole pixels the turns count in, and the text would drift a little more each page.
     b.style.cssText = scroll ? "" : `width:${W}px;height:${H}px;column-width:${Math.floor(width * 100) / 100}px;column-gap:${gap}px;column-fill:auto;--pw:${this.#columns === 2 ? width : W}px;--ph:${H}px`;
-    if (this.#section < 0) return; this.#fold(width);
+    if (this.#section < 0) return; if (fold) this.#fold(width);
     this.#lamp?.element.remove(); // It is still where the old layout had it, and would count as pages; relighting draws it anew.
     this.#measure(); this.#settle(this.#anchor); this.#relight(); this.#events.onPlace(this.place(), "layout");
   }
   /** Gives each table or formula that reaches out of its column a box of its own, in which it scrolls, at most a page high. The text in it takes the box's place on the page. */
   #fold(width: number) {
-    for (const p of this.#pans) p.classList.remove("on"); this.#pans = []; let wrapped = false; if (this.#layout.vertical) return;
+    // Out of their boxes first: a book's own styles may not reach into one, and without them a table has another width.
+    const s = getSelection()!, held = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] as const, before = new Map(this.#pans.map((p) => [p.firstElementChild!, [p.scrollLeft, p.scrollTop]])); for (const p of this.#pans) p.replaceWith(...p.childNodes); this.#pans = [];
     const start = this.#body.getBoundingClientRect().left, step = width + this.#gap, beyond = (r?: DOMRect) => !!r && (this.#layout.scroll ? r.left - start : (r.left - start + 1) % step - 1) + r.width > width + 1;
-    for (const e of this.#wide.filter((e) => beyond(e.getClientRects()[0]))) {
-      let p = e.parentElement!; if (!p.classList.contains("pan")) { p = document.createElement("span"); p.className = "pan"; e.replaceWith(p); p.append(e); wrapped = true; }
-      this.#pans.push(p);
-    }
-    for (const p of this.#pans) p.classList.add("on"); if (wrapped) this.#draw(); // Moving text takes its highlights off it.
+    if (!this.#layout.vertical) for (const e of this.#wide.filter((e) => beyond(e.getClientRects()[0]))) { const p = document.createElement("span"); p.className = "pan"; e.replaceWith(p); p.append(e); this.#pans.push(p); }
+    for (const p of this.#pans) p.scrollTo(...(before.get(p.firstElementChild!) ?? [0, 0]) as [number, number]);
+    if (!before.size && !this.#pans.length) return; this.#draw(); // Moving text takes its highlights and the selection off it.
+    if (held[0] && held[2] && this.#body.contains(held[0]) && this.#body.contains(held[2]) && (s.anchorNode !== held[0] || s.focusNode !== held[2])) s.setBaseAndExtent(held[0], held[1], held[2], held[3]);
   }
   #onPan = () => this.#relight();
-  #panOf(node: Node) { return this.#pans.length ? node.parentElement!.closest<HTMLElement>(".pan.on") : null; }
+  #panOf(node: Node) { return this.#pans.length ? node.parentElement!.closest<HTMLElement>(".pan") : null; }
   /** The boxes of some text as they are seen. */
   #rects(o: number, e: number): DOMRect[] {
     const range = this.range(o, e); if (!range) return []; if (!this.#pans.some((p) => range.intersectsNode(p))) return [...range.getClientRects()];

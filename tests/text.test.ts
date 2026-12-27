@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
+import { cleanHtml } from "../src/server/import/clean.ts";
 import { createApp } from "../src/server/app.ts";
 import { openPdf } from "../src/server/pdf.ts";
 import { Store } from "../src/server/store.ts";
@@ -41,6 +42,28 @@ test("chapters start at the contents' headings, formulas are set, figures are cu
   assert.deepEqual([...html.matchAll(/<img src="([^"]*)"/g)].map((m) => m[1]), ["0@50,235,451,20", "0@50,385,451,90"], "also a formula that cannot be set"); assert.match(html, /<math [^>]*display="block"/);
   const list = await made([[line(100, "2 Load 6.9 mm"), line(200, "1. one")]], [[0, "SectionHeader", box(100), "<h2>2 Load 7.9 mm</h2>"], [0, "ListGroup", box(200), "<ol><li>1. one</li></ol>"], [0, "ListGroup", box(300), "<ol start='4'><li>four</li></ol>"], [0, "Text", box(400), "<input type='checkbox'/> Yes"]]);
   assert.equal(list.chapters[0].html.replace(/\n/g, ""), '<h4 id="b-0">2 Load 7.9 mm<a id="b-m0" class="look"></a></h4><ol id="b-1" style="list-style-type:none"><li>1. one</li></ol><ol id="b-2" start="4"><li>four</li></ol><p id="b-3">Yes</p>');
+});
+
+test("nothing that was read is lost without a sign, and a fault in one block stays in it", async () => {
+  const parts = async (blocks: Blocks, lines: Lines[number] = []) => { const { chapters: [c] } = await made([lines], blocks); return c; }, one = async (kind: string, html: string, stored = "") => (await parts([[0, kind, box(100), html]], stored ? [line(100, stored)] : [])).html.replace(/<(?!\/?li|img|a |p class="fig)[^>]*>|\u200b|\n/g, "");
+  assert.equal(await one("Text", "<p>Wear of <math>5% to 8\\%</math> and <math>0 <5, y> <i>3</i></math></p>", "Wear of 5% to 8% and 0 <5, y> 3"), "Wear of 5%to8% and 0&lt;5,y&gt;3");
+  assert.equal(await one("ListGroup", "<ul><li>\u20135 \u00b0C</li><li>\u2013 Oil</li><li>\u2022 7 bolts</li><li>\u2013\u221e</li></ul>", "-5 C, 7 bolts"), "<li>\u20135 \u00b0C</li><li>Oil</li><li>7 bolts</li><li>\u2013\u221e</li>");
+  assert.equal(await one("Text", "<p><math>x = <math>y</math></p>"), "x=y"); assert.match((await parts([[0, "Text", box(100), "<p>See <a href='https://x.test/a'>this</a></p>"]])).html, /<a data-out="https:\/\/x\.test\/a">this<\/a>/);
+  assert.match((await parts([[0, "Text", box(100), "<p>The molecule that is shown here has a</p>"], [0, "ChemicalBlock", box(200), "<p><img src='x'></p>"], [0, "Text", box(300), "<p>bond that has a direction.</p>"]])).html, /has a<\/span> <span id="b-1">bond/);
+  for (const kind of ["Text", "SectionHeader", "Equation"]) assert.match(await one(kind, "", "Load 6.9 mm"), /^<img src="0@50,85,451,20"[^>]*><a id="b-m0" class="look">$/, kind); assert.equal((await parts([[0, "Text", box(100), ""], [0, "Text", box(200), "<p>Next</p>"]], [line(100, "(Continued)")])).blocks.length, 1);
+  const c = await parts([[0, "Text", box(100), '<p id="7">Use &lt;note id="501"&gt; and &lt;b id="1"&gt;</p>'], [0, "Text", box(200), "<p>Use the <title> tag</p>"], [0, "Table", box(300), "<table><tr><td>1</td>"], [0, "Text", box(400), "<p>Then <!-- this</p>"], [0, "Text", box(500), "<p>x<image src='http://x.test/a.png'></p>"], [0, "Text", box(600), "<p>The end</p>"]]);
+  assert.deepEqual([...c.html.matchAll(/<\w+ id="b-(\d+)"/g)].map((m) => m[1]), ["0", "1", "2", "3", "4", "5"]); assert.match(c.html, /^<p><span id="b-0">Use &lt;note id="501"&gt; and &lt;b id="1"&gt;<a id="b-m0"/); assert.match(c.html, /<\/tbody><\/table>.*<p><span id="b-3">Then /); assert.doesNotMatch(c.html, /x\.test/); assert.match(c.html, /<p><span id="b-5">The end<\/span><\/p>\n$/);
+  assert.equal(cleanHtml('<math><mtd rowspan="2" columnspan="3">x</mtd></math>', { image: () => null, link: () => null }).html.match(/span=/g)!.length, 2, "no attribute twice: the page could not read the chapter");
+});
+
+test("only a title over or under a figure is left out of its picture, never a part of the drawing", async () => {
+  const title = "Figure 3 Bearing of the shaft with an oil seal and its housing at the left", cut = async (...lines: Lines[number]) => (await made([lines], [[0, "FigureGroup", [50, 150, 500, 500], `<p><img src='x'></p><p>${title}</p><p>Courtesy of A. Writer</p>`]])).chapters[0].html.match(/<img src="0@50,([\d,]*)"/)![1], whole = "150,451,350";
+  const under = [line(475, "Figure 3 Bearing of the shaft with an oil seal and its housing", 60).text, "at the left"]; const wide = { ...line(475, under[0]), size: 13 }, inside = [line(250, "Bearing", 200), line(330, "housing", 300)];
+  const [y, w, h] = (await cut(...inside, wide, line(488, under[1]))).split(",").map(Number); assert.deepEqual([y, w], [150, 451]); assert.ok(h > 300 && h < 320, `${h}`);
+  const over = (await cut(line(160, "Courtesy of A. Writer"), ...inside)).split(",").map(Number); assert.ok(over[0] > 158 && over[0] < 170, `${over}`); assert.equal(over[0] + over[2], 500, "a short line over the drawing");
+  assert.equal(await cut(...inside), whole, "words of the title inside the drawing"); assert.equal(await cut(...inside, line(488, "at the left"), line(488, "40 mm", 300)), whole, "a label beside the last line");
+  assert.equal(await cut(...inside, ...["Figure 3 Bearing", "of the shaft with", "an oil seal and its", "housing at the left"].map((t, i) => line(451 + i * 12, t))), whole, "a title beside the drawing");
+  assert.equal(await cut(...inside, { ...line(495, "Courtesy of A. Writer", 58), up: true }), whole, "words up the side"); assert.equal(await cut(...inside, line(490, "Courtesy of A. Writer", 400)), whole, "a short line at the right of the drawing's foot"); assert.equal(await cut(...inside, line(474, title.slice(0, 36), 400), line(488, title.slice(37), 400)), whole, "a title that reaches out of the box"); assert.equal(await cut(line(160, "Figure 3"), line(174, "Bearing"), line(174, "40 mm", 300)), whole, "the start of a title beside the drawing");
 });
 
 test("a place in the PDF leads to the same words in the Text view, and a screen of text back to the PDF", async () => {
