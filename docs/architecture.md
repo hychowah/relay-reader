@@ -32,7 +32,7 @@ instead (`"12@86,51,213,43"`; `Target` in `types.ts`).
 | `src/client/gestures.ts` | Swipes, for both kinds of page |
 | `src/client/selecting.ts` | What the user selects with the browser's own selection, and which end moved, for both kinds of page |
 | `src/client/book/` | The book page: layout, turning, highlights, and turning the page under a held selection. `TextPage.tsx` shows a prepared PDF on it, with `Printed.tsx` for a part of the printed page |
-| `src/client/pdf/` | The PDF page; `columns.ts` finds the reading order |
+| `src/client/pdf/` | The PDF page; `columns.ts` finds the reading order, `parts.ts` fetches the file |
 | `src/client/reader/` | The reader around a page: bars, panels, selection tools, the way back |
 | `src/client/library/` | Library and notebook |
 | `src/client/sync.ts` | Changes waiting for a connection, and live events |

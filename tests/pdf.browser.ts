@@ -63,4 +63,9 @@ test("a page of a long PDF shows before the rest of the file has come", async ()
   await net.send("Network.enable"); await net.send("Network.emulateNetworkConditions", { offline: false, latency: 20, downloadThroughput: 400_000, uploadThroughput: 400_000 });
   await p.click(`.book:has([src*="${long}"]) .open`); await p.waitForSelector(".textLayer span"); assert.ok(came > 0 && came < bytes.length / 2, `${came} of ${bytes.length} bytes came first`); await p.close();
 });
+test("a part of a PDF that was lost on its way is asked for again, and the rest of the file follows", async () => {
+  const bytes = pdf([paperPage(5), paperPage(7), [{ x: 54, y: 100, text: "deep ".repeat(100_000) }], paperPage(6)]), id = (await a.store.add(bytes, "lost.pdf")).id, before = a.problems.length, p = await a.open(PHONE); let lost = 0, came = 0; p.on("response", (r) => { if (r.url().endsWith(`${id}/original`)) came += Number(r.headers()["content-length"]); });
+  await p.route("**/original", (r) => Number(/=(\d+)/.exec(r.request().headers().range ?? "")?.[1]) > 0 && !lost++ ? r.abort() : r.continue()); // The first after the start of the file: its end, with the table of where everything is.
+  await p.click(`.book:has([src*="${id}"]) .open`); await p.waitForSelector(".textLayer span"); assert.ok(lost > 1); for (let i = 0; i < 40 && came < bytes.length; i++) await p.waitForTimeout(50); assert.equal(came, bytes.length); assert.match(a.problems.splice(before).join(), /^[^,]*ERR_FAILED$/); await p.close();
+});
 test("nothing failed in the page", () => assert.deepEqual(a.problems, []));

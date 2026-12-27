@@ -6,6 +6,7 @@ import { itemText } from "../../shared/text.ts";
 import type { Area, Position, Target } from "../../shared/types.ts";
 import { calm, colorName, frames, light, lineBoxes, type MarkLike, type Place } from "../surface.ts";
 import { pageRegions, type Region, type TextRun } from "./columns.ts";
+import { source } from "./parts.ts";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 export type View = "auto" | "page" | "width" | "column";
@@ -16,15 +17,14 @@ export interface SheetEvents { onPlace(p: Place, by: "user" | "jump" | "layout")
 const NAMES = { full: "Full width", left: "Left column", right: "Right column" };
 
 export class Sheet {
-  readonly #host: HTMLElement; readonly #crop: HTMLElement; readonly #sheet: HTMLElement; readonly #events: SheetEvents; #pdf: pdfjs.PDFDocumentProxy | null = null; #task: pdfjs.PDFDocumentLoadingTask | null = null;
+  readonly #host: HTMLElement; readonly #crop: HTMLElement; readonly #sheet: HTMLElement; readonly #events: SheetEvents; #pdf: pdfjs.PDFDocumentProxy | null = null; #task: pdfjs.PDFDocumentLoadingTask | null = null; readonly #closed = new AbortController();
   #now: Loaded | null = null; #cache = new Map<number, Promise<Loaded>>(); #stop = 0; #view: View = "auto"; #put = 0; #zoom = 1; #scale = 1; #marks: MarkLike[] = []; #lamp: { target: Target; element: HTMLElement } | null = null; #divs: HTMLElement[] = []; #render: pdfjs.RenderTask | null = null; #ticket = 0; #observer: ResizeObserver; #draw = 0; #moving = 0; #again = false;
   constructor(host: HTMLElement, events: SheetEvents) {
     this.#host = host; this.#events = events; this.#crop = document.createElement("div"); this.#crop.className = "crop"; this.#sheet = document.createElement("div"); this.#sheet.className = "sheet"; this.#crop.append(this.#sheet); host.replaceChildren(this.#crop);
     let size = ""; this.#observer = new ResizeObserver(() => { const now = `${host.clientWidth}x${host.clientHeight}`; if (now !== size && host.clientWidth) { size = now; void this.#show(this.#keep()); } }); this.#observer.observe(host);
   }
-  /** The page asked for comes first and the rest of the file after it. Streaming the file as well would hold that page back on a slow connection. */
-  async open(url: string) { this.#task = pdfjs.getDocument({ url, disableStream: true, cMapUrl: "/pdf/cmaps/", standardFontDataUrl: "/pdf/standard_fonts/", wasmUrl: "/pdf/wasm/", isEvalSupported: false } as never); this.#pdf = await this.#task.promise; }
-  destroy() { this.#observer.disconnect(); this.#ticket++; this.#render?.cancel(); void this.#task?.destroy(); this.#crop.remove(); }
+  async open(url: string) { const from = await source(url, this.#closed.signal); this.#task = pdfjs.getDocument({ ...from, disableStream: true /* else pdf.js leaves the rest of the file to us */, cMapUrl: "/pdf/cmaps/", standardFontDataUrl: "/pdf/standard_fonts/", wasmUrl: "/pdf/wasm/", isEvalSupported: false } as never); this.#pdf = await this.#task.promise; }
+  destroy() { this.#closed.abort(new Error("Loading aborted")); this.#observer.disconnect(); this.#ticket++; this.#render?.cancel(); void this.#task?.destroy(); this.#crop.remove(); }
   get page() { return this.#now?.n ?? 0; }
   get sheet() { return this.#sheet; }
   get scale() { return this.#scale; }
