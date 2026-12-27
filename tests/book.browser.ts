@@ -200,6 +200,11 @@ test("a highlight stays on its words, and the page on its place, through every s
   assert.equal(a.store.quote(id, place.s, place.o, place.e), words, "the server and the page count text the same way");
 });
 
+test("a jump that fails moves nobody: the way back still leads to the page that was read", async () => {
+  const p = await a.open(); a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); await p.route("**/sections/2*", (r) => r.abort()); await p.reload(); await openBook(p).catch(() => p.waitForSelector(".bk p")); await p.click("[aria-label='Contents, bookmarks and search']"); const before = a.problems.length;
+  await p.click(".toc button:has-text('Evening')"); await p.waitForTimeout(400); a.problems.splice(before); await p.click(".toc button:has-text('Noon')"); await p.waitForSelector("text=You were on page 1."); await p.click("text=Back to p. 1"); await p.waitForSelector("text=The pond was"); await p.close();
+});
+
 test("a link inside the book offers the way back, and the reading page is kept until you read on", async () => {
   const p = await a.open(); a.store.setProgress(id, { s: 0, o: 0, at: Date.now(), device: "t", deviceName: "t" }); await p.reload(); await openBook(p).catch(() => p.waitForSelector(".bk p")); await p.click("text=see the deep part"); await p.waitForSelector("text=You were on page 1");
   assert.ok(await p.locator("#b-deep").isVisible()); await p.waitForTimeout(200); assert.equal(a.store.book(id).progress!.s, 0); await p.click("text=Back to p. 1"); await p.waitForSelector("text=The pond was"); assert.equal(await p.locator(".away").count(), 0);
