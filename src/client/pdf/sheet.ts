@@ -10,8 +10,8 @@ import { pageRegions, type Region, type TextRun } from "./columns.ts";
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 export type View = "auto" | "page" | "width" | "column";
 interface Loaded { n: number; page: pdfjs.PDFPageProxy; w: number; h: number; items: { str: string; hasEOL: boolean }[]; starts: number[]; regions: Region[]; content: Awaited<ReturnType<pdfjs.PDFPageProxy["getTextContent"]>> }
-/** Where to stand: a page, and on it a column, words, a height or a part of the page. */
-interface Goal { n: number; stop?: number | "last"; o?: number; y?: number; area?: Area | null }
+/** Where to stand: a page, and on it a column, words, a point or a part of the page. */
+interface Goal { n: number; stop?: number | "last"; o?: number; at?: { x: number; y: number }; area?: Area | null }
 export interface SheetEvents { onPlace(p: Place, by: "user" | "jump" | "layout"): void; onLink(to: Position): void }
 const NAMES = { full: "Full width", left: "Left column", right: "Right column" };
 
@@ -22,7 +22,8 @@ export class Sheet {
     this.#host = host; this.#events = events; this.#crop = document.createElement("div"); this.#crop.className = "crop"; this.#sheet = document.createElement("div"); this.#sheet.className = "sheet"; this.#crop.append(this.#sheet); host.replaceChildren(this.#crop);
     let size = ""; this.#observer = new ResizeObserver(() => { const now = `${host.clientWidth}x${host.clientHeight}`; if (now !== size && host.clientWidth) { size = now; void this.#show(this.#keep()); } }); this.#observer.observe(host);
   }
-  async open(url: string) { this.#task = pdfjs.getDocument({ url, cMapUrl: "/pdf/cmaps/", standardFontDataUrl: "/pdf/standard_fonts/", wasmUrl: "/pdf/wasm/", isEvalSupported: false } as never); this.#pdf = await this.#task.promise; }
+  /** The page asked for comes first and the rest of the file after it. Streaming the file as well would hold that page back on a slow connection. */
+  async open(url: string) { this.#task = pdfjs.getDocument({ url, disableStream: true, cMapUrl: "/pdf/cmaps/", standardFontDataUrl: "/pdf/standard_fonts/", wasmUrl: "/pdf/wasm/", isEvalSupported: false } as never); this.#pdf = await this.#task.promise; }
   destroy() { this.#observer.disconnect(); this.#ticket++; this.#render?.cancel(); void this.#task?.destroy(); this.#crop.remove(); }
   get page() { return this.#now?.n ?? 0; }
   get sheet() { return this.#sheet; }
@@ -89,14 +90,14 @@ export class Sheet {
       this.#lamp = null; const layer = document.createElement("div"); layer.className = "textLayer"; const tl = new pdfjs.TextLayer({ textContentSource: l.content, container: layer, viewport: l.page.getViewport({ scale: 1 }) }); await tl.render(); if (ticket !== this.#ticket) return;
       this.#divs = tl.textDivs; const over = document.createElement("div"); over.className = "over"; const links = document.createElement("div"); links.className = "links"; this.#sheet.replaceChildren(over, layer, links); void this.#links(l, links, ticket);
     }
-    const stops = this.#stops(); let stop = to.stop === "last" ? stops.length - 1 : Math.min(to.stop ?? 0, stops.length - 1), y = to.y;
-    const box = to.area ?? (to.o && y === undefined ? this.#runBox(to.o) : null); if (box) { y = box.y; stop = this.#stopOf(box); } else if (y !== undefined) stop = this.#stopOf({ x: l.w / 2, y, w: 1, h: 1 });
+    const stops = this.#stops(); let stop = to.stop === "last" ? stops.length - 1 : Math.min(to.stop ?? 0, stops.length - 1), y = to.at?.y;
+    const box = to.area ?? (to.o && y === undefined ? this.#runBox(to.o) : null); if (box) { y = box.y; stop = this.#stopOf(box); } else if (to.at) stop = this.#stopOf({ ...to.at, w: 0, h: 0 });
     this.#stop = Math.max(0, stop); this.#place(); this.#host.scrollLeft = (this.#host.scrollWidth - this.#host.clientWidth) / 2; const a = stops[this.#stop]; this.#host.scrollTop = to.stop === "last" ? this.#host.scrollHeight : y !== undefined && a ? Math.max(0, (y - a.y) * this.#scale - this.#host.clientHeight * 0.18) : 0; this.#put = this.#host.scrollTop;
     this.#events.onPlace(this.place(), by); if (n + 1 < this.#pdf.numPages) void this.#load(n + 1).catch(() => {});
   }
   #stopOf(b: Area) { const cx = b.x + b.w / 2, cy = b.y + b.h / 2, d = (r: Area) => Math.max(0, r.x - cx, cx - r.x - r.w) + Math.max(0, r.y - cy, cy - r.y - r.h); const stops = this.#stops(); let best = 0; stops.forEach((r, i) => { if (d(r) < d(stops[best])) best = i; }); return best; }
   #runBox(o: number): Area | null { const l = this.#now!; let i = l.starts.findLastIndex((s) => s <= o); while (i < l.items.length && !l.items[i]?.str.trim()) i++; const it = l.items[i] as unknown as { transform: number[]; width: number; height: number } | undefined; if (!it) return null; const [x, y] = l.page.getViewport({ scale: 1 }).convertToViewportPoint(it.transform[4], it.transform[5]); return { x, y: y - it.height, w: it.width, h: it.height }; }
-  #keep() { const l = this.#now; if (!l) return { n: 0 }; const a = this.#stops()[this.#stop]; return { n: l.n, stop: this.#stop, ...(this.#host.scrollTop > 4 && a ? { y: a.y + (this.#host.scrollTop + this.#host.clientHeight * 0.18) / this.#scale } : {}) }; }
+  #keep() { const l = this.#now; if (!l) return { n: 0 }; const a = this.#stops()[this.#stop]; return { n: l.n, stop: this.#stop, ...(this.#host.scrollTop > 4 && a ? { at: { x: a.x + a.w / 2, y: a.y + (this.#host.scrollTop + this.#host.clientHeight * 0.18) / this.#scale } } : {}) }; }
   place(): Place { const l = this.#now, n = l?.n ?? 0, a = this.#stops()[this.#stop]; let o = 0; if (l && a && (this.#stop > 0 || this.#host.scrollTop > 40)) { const top = a.y + this.#host.scrollTop / this.#scale; const i = l.items.findIndex((it, k) => it.str.trim() && ((b) => b && b.x >= a.x - 3 && b.x < a.x + a.w && b.y >= top - 2)(this.#runBox(l.starts[k]))); if (i > 0) o = l.starts[i]; } return { from: { s: n, o }, to: { s: n, o: l ? (l.starts.at(-1) ?? 0) + 1 : 0 }, ...(this.#kind() === "column" && a?.kind && this.#stops().length > 1 ? { label: NAMES[a.kind] } : {}) }; }
   get column() { return this.#stops()[this.#stop]?.kind ?? null; }
   /** Call it when a scroll came to rest. The one that followed a jump is no reading. */

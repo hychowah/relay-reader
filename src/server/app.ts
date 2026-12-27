@@ -57,6 +57,11 @@ export function createApp({ store, transcripts, queue, clientDir, relayOrigins, 
   });
   const file = async (c: Context, path: string, headers: Record<string, string> = {}) => {
     const info = await stat(path).catch(() => null); if (!info?.isFile()) return c.json({ error: "Not found." }, 404);
+    const part = headers["Accept-Ranges"] ? /^bytes=(\d+)-(\d*)$/.exec(c.req.header("range") ?? "") : null;
+    if (part) {
+      const start = Number(part[1]), end = Math.min(part[2] ? Number(part[2]) : Infinity, info.size - 1); if (start > end) return c.body(null, 416, { "Content-Range": `bytes */${info.size}` });
+      return c.body(Readable.toWeb(createReadStream(path, { start, end })) as ReadableStream, 206, { "Content-Type": TYPES[extname(path)] ?? "application/octet-stream", "Content-Length": String(end - start + 1), "Content-Range": `bytes ${start}-${end}/${info.size}`, ...headers });
+    }
     return c.body(Readable.toWeb(createReadStream(path)) as ReadableStream, 200, { "Content-Type": TYPES[extname(path)] ?? "application/octet-stream", "Content-Length": String(info.size), ...headers });
   };
   const page = async (c: Context, parent?: string) => {
@@ -85,7 +90,7 @@ export function createApp({ store, transcripts, queue, clientDir, relayOrigins, 
   const picture = { ...keep, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox" };
   app.get("/api/books/:id/files/:name", (c) => file(c, store.picture(c.req.param("id"), c.req.param("name")), picture));
   app.get("/api/books/:id/cover", (c) => file(c, store.cover(c.req.param("id")), picture));
-  app.get("/api/books/:id/original", (c) => { const o = store.original(c.req.param("id")); return file(c, o.path, c.req.query("download") !== undefined ? { "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(o.name)}` } : keep); });
+  app.get("/api/books/:id/original", (c) => { const o = store.original(c.req.param("id")); return file(c, o.path, c.req.query("download") !== undefined ? { "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(o.name)}` } : o.format === "pdf" ? { ...keep, "Accept-Ranges": "bytes" } : keep); });
   app.put("/api/books/:id/progress", async (c) => { const b = await body(c); return c.json(store.setProgress(c.req.param("id"), { s: num(b.s, "s"), o: num(b.o, "o"), at: num(b.at, "at"), device: text(b.device, "device", 60), deviceName: text(b.deviceName, "deviceName", 60) } satisfies Progress)); });
   app.get("/api/books/:id/marks", (c) => c.json({ marks: store.marks(c.req.param("id")) }));
   app.get("/api/books/:id/passage", (c) => { const [s, o, e] = ["s", "o", "e"].map((k) => num(Number(c.req.query(k)), k)); return c.json({ text: store.quote(c.req.param("id"), s, o, e) }); });

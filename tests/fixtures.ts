@@ -22,10 +22,12 @@ export function epub({ title = "The Pond", language = "en", chapters, extra = {}
 /** A PDF of plain text lines, one list per page. A line with `up` runs up the page from its place, as on a page printed sideways. */
 export function pdf(pages: { x: number; y: number; text: string; size?: number; up?: boolean }[][]): Uint8Array {
   const kids = pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ");
-  return strToU8(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count ${pages.length}/Kids[${kids}]>>endobj\n3 0 obj<</Type/Font/Subtype/Type1/BaseFont/Times-Roman>>endobj\n${pages.map((lines, i) => {
+  const text = `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count ${pages.length}/Kids[${kids}]>>endobj\n3 0 obj<</Type/Font/Subtype/Type1/BaseFont/Times-Roman>>endobj\n${pages.map((lines, i) => {
     const stream = lines.map((l) => `BT /F ${l.size ?? 10} Tf ${l.up ? "0 1 -1 0" : "1 0 0 1"} ${l.x} ${792 - l.y} Tm (${l.text.replace(/[()\\]/g, "\\$&")}) Tj ET`).join("\n");
     return `${4 + i * 2} 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>endobj\n${5 + i * 2} 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj\n`;
-  }).join("")}trailer<</Root 1 0 R>>\n%%EOF`);
+  }).join("")}`;
+  const at = [...text.matchAll(/^(\d+) 0 obj/gm)].map((m) => `${String(m.index).padStart(10, "0")} 00000 n \n`); // Without this table a reader needs the whole file to find a page.
+  return strToU8(`${text}xref\n0 ${at.length + 1}\n0000000000 65535 f \n${at.join("")}trailer<</Size ${at.length + 1}/Root 1 0 R>>\nstartxref\n${text.length}\n%%EOF`);
 }
 /** A two-column page like a paper's: title, two columns, and a page number. */
 export const paperPage = (n: number) => [

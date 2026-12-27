@@ -57,4 +57,10 @@ test("a PDF can be prepared for Relay, and a number to check opens on its page",
   const bytes = pdf([[{ x: 60, y: 100, text: "Wear limits" }], [{ x: 60, y: 100, text: "100 4 6.9" }]]), other = await a.store.add(bytes, "wear.pdf"), file = await openPdf(bytes); a.transcripts.save(other.id, build(blocksOf(marked([[1, "TableGroup", [50, 60, 300, 110], "<p>Table 2.1 Wear</p><table><tr><td>100</td><td>4</td><td>7.9</td></tr></table>"]]), 0), [await file.page(0), await file.page(1)], [])); await file.close();
   await p.reload(); const label = p.locator(".book:has-text('wear') .fmt"); await label.waitFor(); assert.deepEqual([await label.innerText(), await p.locator(".book:has-text('A Study') .fmt").innerText()], ["PDF · Text", "PDF"]); assert.ok(await label.evaluate((e) => e.getBoundingClientRect().height < 24), "the label stays on one line"); await p.click(".book:has-text('wear') .dots"); await p.click(".menu li >> text=Numbers to check (1)"); await p.click(".panel .toc button:has-text('Table 2.1')"); await p.waitForSelector(".lamp"); assert.match(await p.locator(".where").innerText(), /Page 2/);
 });
+test("a page of a long PDF shows before the rest of the file has come", async () => {
+  const bytes = pdf([paperPage(8), [{ x: 54, y: 100, text: "cold ".repeat(200_000) }], paperPage(9)]), long = (await a.store.add(bytes, "long.pdf")).id, p = await a.open(PHONE), net = await p.context().newCDPSession(p); let file = "", came = 0;
+  net.on("Network.requestWillBeSent", (e) => { if (e.request.url.endsWith(`${long}/original`)) file += ` ${e.requestId} `; }); net.on("Network.dataReceived", (e) => { if (file.includes(` ${e.requestId} `)) came += e.dataLength; });
+  await net.send("Network.enable"); await net.send("Network.emulateNetworkConditions", { offline: false, latency: 20, downloadThroughput: 400_000, uploadThroughput: 400_000 });
+  await p.click(`.book:has([src*="${long}"]) .open`); await p.waitForSelector(".textLayer span"); assert.ok(came > 0 && came < bytes.length / 2, `${came} of ${bytes.length} bytes came first`); await p.close();
+});
 test("nothing failed in the page", () => assert.deepEqual(a.problems, []));

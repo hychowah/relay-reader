@@ -56,6 +56,9 @@ test("the agent walks through a PDF, and wrong requests fail with a reason", asy
   for (const [intent, reason] of [[{ viewId: "reader", state: { bookId: "none" } }, /not in the library/], [{ viewId: "reader", state: { bookId: id }, targetIds: ["chapter 2"] }, /not a target/], [{ viewId: "reader", state: { bookId: id }, targetIds: ["99:1-5"] }, /not in this book/], [{ viewId: "shop" }, /viewId/]] as const) { const x = await present(p, intent); assert.equal(x.status, "failed"); assert.match(x.error!, reason); }
   assert.equal((await present(p, { viewId: "library" })).status, "applied"); await f.locator(".book").first().waitFor();
 });
+test("on a phone a passage low in the left column stays in view when Relay's bar takes its room", async () => {
+  const [p, f] = await enter(PHONE), r = await present(p, { viewId: "reader", state: { bookId: paper }, targetIds: [targetId(a.store.search(paper, "Left 2.30").hits[0])], explanation: EXPLAIN }); assert.equal(r.status, "applied", r.error); await f.locator(".where >> text=Left column").waitFor(); await p.context().close();
+});
 test("a Relay recording tells what the user did and what failed, in fixed names only", async () => {
   const [p, f] = await enter(), told = () => p.evaluate("window.got.filter((m) => m.type === 'relay.activity')") as Promise<Record<string, string>[]>;
   const until = async (...wanted: string[]) => { for (const w of wanted) await p.waitForFunction((w) => (window as any).got.some((m: any) => m.type === "relay.activity" && [m.name, m.phase, m.code].filter(Boolean).join(" ") === w), w).catch(async () => assert.fail(`'${w}' was not told, only ${(await told()).map((m) => [m.name, m.phase, m.code].join(" ")).join(", ")}`)); };

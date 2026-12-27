@@ -102,3 +102,9 @@ test("the page's files travel compressed; live events and books already packed d
   assert.equal(await (await send("/assets/page.js")).text(), code);
   for (const path of ["/api/events", `/api/books/${book.id}/original`]) { const r = await ask(path); assert.equal(r.status, 200); assert.equal(r.headers.get("content-encoding"), null, path); await r.body!.cancel(); }
 });
+
+test("a PDF is sent in the parts that are asked for", async () => {
+  const bytes = pdf([paperPage(3)]), { id } = await add(bytes, "parts.pdf"), ask = (range: string) => send(`/api/books/${id}/original`, "GET", undefined, { ...H, range }); assert.equal((await send(`/api/books/${id}/original`)).headers.get("accept-ranges"), "bytes");
+  for (const [range, from, to] of [["bytes=5-20", 5, 20], ["bytes=100-", 100, bytes.length - 1], [`bytes=100-${bytes.length + 50}`, 100, bytes.length - 1]] as const) { const r = await ask(range); assert.equal(r.status, 206); assert.equal(r.headers.get("content-range"), `bytes ${from}-${to}/${bytes.length}`); assert.deepEqual(new Uint8Array(await r.arrayBuffer()), bytes.slice(from, to + 1)); }
+  assert.equal((await ask(`bytes=${bytes.length}-`)).status, 416);
+});
